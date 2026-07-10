@@ -1,4 +1,4 @@
-# Celery-Utils
+# CeleryUtils
 [![CI](https://github.com/QinCai-rui/Celery-Utils/actions/workflows/ci.yml/badge.svg)](https://github.com/QinCai-rui/Celery-Utils/actions/workflows/ci.yml) [![Release](https://github.com/QinCai-rui/Celery-Utils/actions/workflows/release.yml/badge.svg)](https://github.com/QinCai-rui/Celery-Utils/actions/workflows/release.yml)
 
 A modular Minecraft plugin for **PaperMC** servers. Each feature is a self-contained module that can be independently enabled or disabled via `config.yml`. Built with Java 21.
