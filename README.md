@@ -22,6 +22,18 @@ Place the JAR from `target/` (or [releases](https://github.com/QinCai-rui/Celery
 | **PvP Module**       | Toggleable PvP with gear loadouts     | DB        |
 | **TotemEnhancements**| Inventory totem activation + broadcast| —         |
 | **Essentials**       | AFK, /killall, /gm, /tempban, MOTD    | —         |
+| **Nether Roof**      | Block Nether roof access at Y=128     | —         |
+
+### Nether Roof
+
+Set `modules.nether-roof.enabled` to `true` in `plugins/CeleryUtils/config.yml` and run `/cu reload`.
+This applies to all players in Nether worlds. It cancels roof-bound teleports, including ender
+pearls and portals. Players can still move down or leave the Nether.
+
+The module remembers the last safe Nether block during each session. It checks the floor,
+headroom and loaded chunk again before returning an airborne player. If someone is already on
+the roof with no usable saved block, it looks below them in the same column. If that fails,
+movement across the roof is blocked. Keep server-side ceiling protection as a fallback.
 
 ## Commands
 

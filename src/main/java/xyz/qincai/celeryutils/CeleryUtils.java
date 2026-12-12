@@ -16,6 +16,7 @@ import xyz.qincai.celeryutils.modules.DiscordLinkModule;
 import xyz.qincai.celeryutils.modules.DiscordWhitelistChannelModule;
 import xyz.qincai.celeryutils.modules.EconomyPermissionsModule;
 import xyz.qincai.celeryutils.modules.DeathPenaltyModule;
+import xyz.qincai.celeryutils.modules.NetherRoofModule;
 import xyz.qincai.celeryutils.modules.PvPModule;
 import xyz.qincai.celeryutils.modules.TotemEnhancementsModule;
 import xyz.qincai.celeryutils.modules.EssentialsModule;
@@ -372,7 +373,13 @@ public class CeleryUtils extends JavaPlugin implements Listener {
         return databaseManager;
     }
 
+    private void loadNetherRoof() {
+        reloadModule("nether-roof", getConfig().getBoolean("modules.nether-roof.enabled"),
+                () -> new NetherRoofModule(this));
+    }
+
     private void initializeModules() {
+        loadNetherRoof();
         if (isModuleEnabled("modules.discord-link.enabled", "modules.discord-sync.enabled")) {
             CeleryModule linkModule = new DiscordLinkModule(this);
             if (linkModule.initialize()) {
@@ -653,6 +660,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             reloadModule("Discord Whitelist Channel", wantWhitelist, () -> new DiscordWhitelistChannelModule(this));
             reloadModule("Economy Permissions", wantEcon, () -> new EconomyPermissionsModule(this));
             reloadModule("Death Penalty", wantDeath, () -> new DeathPenaltyModule(this));
+            loadNetherRoof();
             reloadModule("pvp-module", wantPvp, () -> new PvPModule(this));
             reloadModule("totemenhancements", wantTotem, () -> new TotemEnhancementsModule(this));
             reloadModule("essentials", wantUtilityTools, () -> new EssentialsModule(this));
@@ -719,7 +727,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             sender.sendMessage("§f/cu update §7- §7Check for plugin updates");
             sender.sendMessage("§f/cu reload §7- §7Reload configs and (re)load modules if changed");
         }
-        sender.sendMessage("§7Modules: §aDiscord Link, Discord Whitelist Channel, Economy Permissions, Death Penalty, PvP Module, TotemEnhancements, Utility Tools");
+        sender.sendMessage("§7Modules: §aDiscord Link, Discord Whitelist Channel, Economy Permissions, Death Penalty, PvP Module, TotemEnhancements, Utility Tools, Nether Roof");
         sender.sendMessage("§7For more details use §b/cu help modules §7or §b/cu help [link|ecoperm|whitelist|utility|admin]§7.");
     }
 
@@ -752,6 +760,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
                 sender.sendMessage("§fDiscord Whitelist Channel §7- §7Auto-whitelist players from names posted in a Discord channel.");
                 sender.sendMessage("§fEconomy Permissions §7- §7Sell permission rules via economy and configurable buyable permissions.");
                 sender.sendMessage("§fDeath Penalty §7- §7Apply XP and/or money penalties when players die with keepInventory enabled.");
+                sender.sendMessage("§fNether Roof §7- §7Block access above Y=127 and return players to safety.");
                 sender.sendMessage("§fPvP Module §7- §7Enable toggleable PvP mode with saved gear loadouts via /pvp.");
                 sender.sendMessage("§fTotemEnhancements §7- §7Enhances totems with inventory activation, death broadcasts, and more.");
                 sender.sendMessage("§fUtility Tools §7- §7Includes /killall with cleanup controls and other utilities.");
