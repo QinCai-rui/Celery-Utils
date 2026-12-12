@@ -45,7 +45,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.GsonBuilder;
 import java.util.concurrent.ExecutionException;
 import java.util.logging.Level;
-import java.util.regex.Matcher;
+import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
+import net.dv8tion.jda.api.interactions.components.buttons.Button;
+import xyz.qincai.celeryutils.modules.WhitelistRequests.Request;
 import java.util.regex.Pattern;
 
 /**
@@ -59,6 +61,9 @@ public class DiscordWhitelistChannelModule extends ListenerAdapter implements Ce
     private static final Pattern USERNAME_PATTERN = Pattern.compile("\\b([a-zA-Z0-9_]{3,16})\\b");
 
     private final CeleryUtils plugin;
+    private static final String UNDO = "whitelist-undo:";
+    private final Set<Long> limitWarnings = ConcurrentHashMap.newKeySet();
+    WhitelistRequests requests;
     private JDA jda;
     private boolean enabled = false;
     private File configFile;
@@ -72,7 +77,7 @@ public class DiscordWhitelistChannelModule extends ListenerAdapter implements Ce
     private Set<String> adminRoleIds = new HashSet<>();
     private String uuidType;
     
-    private final Map<Long, Integer> userWhitelistCount = new ConcurrentHashMap<>();
+    final Map<Long, Integer> userWhitelistCount = new ConcurrentHashMap<>();
     private final Object whitelistFileLock = new Object();
     
     // Track recently processed players to avoid duplicate processing
@@ -102,6 +107,7 @@ public class DiscordWhitelistChannelModule extends ListenerAdapter implements Ce
             plugin.getDatabaseManager().executeUpdate("CREATE TABLE IF NOT EXISTS discord_whitelist (discord_id BIGINT PRIMARY KEY, count INT)");
             plugin.getDatabaseManager().executeUpdate("CREATE TABLE IF NOT EXISTS whitelist_entry_names (uuid VARCHAR(36) PRIMARY KEY, name VARCHAR(16) NOT NULL)");
             plugin.getDatabaseManager().executeUpdate("CREATE TABLE IF NOT EXISTS whitelist_owners (uuid VARCHAR(36) PRIMARY KEY, discord_id BIGINT NOT NULL)");
+            requests = new WhitelistRequests(plugin.getDatabaseManager());
             loadWhitelistCounts();
 
             String token = moduleConfig.getString("bot-token", "").trim();
@@ -159,6 +165,7 @@ public class DiscordWhitelistChannelModule extends ListenerAdapter implements Ce
                 // Ignore
             }
         }
+        limitWarnings.clear();
         userWhitelistCount.clear();
         recentlyProcessedPlayers.clear();
     }
@@ -314,16 +321,8 @@ public class DiscordWhitelistChannelModule extends ListenerAdapter implements Ce
                     uuidToEntry.put(entryUuid, obj);
                 }
 
-                // Add player if missing
-                if (!uuidToEntry.containsKey(playerUUID)) {
-                    String targetName = (premiumUsername != null && !premiumUsername.isBlank()) ? premiumUsername : playerName;
-                    JsonObject newEntry = new JsonObject();
-                    newEntry.addProperty("uuid", playerUUID.toString());
-                    newEntry.addProperty("name", targetName);
-                    uuidToEntry.put(playerUUID, newEntry);
-                    updated = true;
-                    plugin.getLogger().info("Added missing whitelist entry for " + targetName + " (" + playerUUID + ")");
-                }
+                // Login cleanup can finish after an undo. Never grant access from login.
+                if (!uuidToEntry.containsKey(playerUUID)) return;
 
                 // Remove dupes
                 for (UUID uuid : uuidsToRemove) {
@@ -360,7 +359,7 @@ public class DiscordWhitelistChannelModule extends ListenerAdapter implements Ce
     }
 
     @Override
-    public void onMessageReceived(@NotNull MessageReceivedEvent event) {
+    public synchronized void onMessageReceived(@NotNull MessageReceivedEvent event) {
         if (!isEnabled() || event.getAuthor().isBot() || event.isWebhookMessage()) {
             return;
         }
@@ -397,107 +396,116 @@ public class DiscordWhitelistChannelModule extends ListenerAdapter implements Ce
             return;
         }
 
-        // Extract usernames from the message
-        Matcher matcher = USERNAME_PATTERN.matcher(content);
-        int whitelistedCount = 0;
-        StringBuilder results = new StringBuilder();
-
-        while (matcher.find()) {
-            String username = matcher.group(1);
-            
-            boolean bypassLimit = isAdmin(event.getMember());
-
-            // Check if user has reached their whitelist limit
-            int currentCount = userWhitelistCount.getOrDefault(event.getAuthor().getIdLong(), 0);
-            if (!bypassLimit && currentCount >= maxPlayersPerUser) {
-                results.append("❌ **").append(username).append("** - You've reached your whitelist limit (").append(maxPlayersPerUser).append(" player(s))\n");
-                continue;
-            }
-
-            // Execute whitelist add command
-            String result = executeWhitelistCommand(username);
-            
-            if (result.contains("Player is already whitelisted")) {
-                results.append("⚠️ **").append(username).append("** - Already whitelisted\n");
-            } else if (result.contains("Added")) {
-                results.append("✅ **").append(username).append("** - Added to whitelist\n");
-                whitelistedCount++;
-                long discordId = event.getAuthor().getIdLong();
-                int updatedCount = currentCount + 1;
-                userWhitelistCount.put(discordId, updatedCount);
-                if (plugin.getDatabaseManager().getType() == xyz.qincai.celeryutils.database.DatabaseType.SQLITE) {
-                    plugin.getDatabaseManager().executeUpdate("INSERT OR REPLACE INTO discord_whitelist (discord_id, count) VALUES (?, ?)", discordId, updatedCount);
-                } else {
-                    plugin.getDatabaseManager().executeUpdate("INSERT INTO discord_whitelist (discord_id, count) VALUES (?, ?) ON DUPLICATE KEY UPDATE count=?", discordId, updatedCount, updatedCount);
-                }
-                Set<UUID> uuids = resolveUuids(username);
-                if (!uuids.isEmpty()) {
-                    storeOwnership(uuids, discordId);
-                }
-            } else {
-                results.append("❌ **").append(username).append("** - Error: ").append(result).append("\n");
-            }
+        if (!validName(content)) {
+            message.reply("Send just one Minecraft username (3–16 letters, digits or underscores).").queue();
+            return;
         }
-
-        if (results.length() == 0) {
-            message.reply("⚠️ No valid usernames found in your message.").queue();
+        long owner = event.getAuthor().getIdLong();
+        int count = userWhitelistCount.getOrDefault(owner, 0);
+        if (!isAdmin(event.getMember()) && count >= maxPlayersPerUser) {
+            message.reply(limitMessage(owner, content)).queue();
             return;
         }
 
-        // Send feedback reply mentioning the user
-        String feedback = event.getAuthor().getAsMention() + "\n" + results.toString();
-        message.reply(feedback).queue();
-
-        // Add reaction based on success
-        if (whitelistedCount > 0) {
-            message.addReaction(Emoji.fromUnicode("✅")).queue();
-        } else {
-            message.addReaction(Emoji.fromUnicode("⚠️")).queue();
+        Set<UUID> ids = resolveUuids(content);
+        String result = executeWhitelistCommand(content, ids);
+        if (!result.startsWith("Added ")) {
+            message.reply("⚠️ `" + content + "` — " + result).queue();
+            return;
         }
+        Request request = new Request(message.getIdLong(), owner, content, ids);
+        try {
+            persist(request, count + 1, true);
+        } catch (java.sql.SQLException e) {
+            plugin.getLogger().log(Level.SEVERE, "Could not record whitelist request", e);
+            executeUnwhitelistCommand(ids);
+            message.reply("Could not save your request. Please contact a moderator.").queue();
+            return;
+        }
+        message.reply("✅ `" + content + "` added to the whitelist.")
+                .setActionRow(Button.secondary(UNDO + request.id(), "Undo")).queue();
+        message.addReaction(Emoji.fromUnicode("✅")).queue();
+    }
+
+    static boolean validName(String input) {
+        return USERNAME_PATTERN.matcher(input).matches();
+    }
+
+    String limitMessage(long owner, String name) {
+        String hint = limitWarnings.add(owner) ? "" :
+                " Mistyped your IGN? Click Undo on the original reply or send `!remove WrongName`, then try again.";
+        return "❌ `" + name + "` — You’ve reached your whitelist limit (" + maxPlayersPerUser + ")." + hint;
+    }
+
+    private void persist(Request request, int count, boolean adding) throws java.sql.SQLException {
+        requests.save(request, count, adding);
+        userWhitelistCount.put(request.owner(), count);
+        limitWarnings.remove(request.owner());
+    }
+
+    @Override
+    public void onButtonInteraction(@NotNull ButtonInteractionEvent event) {
+        if (!isEnabled() || event.getChannel().getIdLong() != channelId || !event.getComponentId().startsWith(UNDO)) return;
+        event.deferReply(true).queue(hook -> {
+            synchronized (this) {
+                if (!isEnabled()) return;
+                try {
+                    long id = Long.parseLong(event.getComponentId().substring(UNDO.length()));
+                    Request request = requests.find(id, event.getUser().getIdLong());
+                    if (request == null) {
+                        hook.editOriginal("Only the original requester can undo an active entry.").queue();
+                        return;
+                    }
+                    String result = removeRequest(request);
+                    hook.editOriginal(result).queue();
+                    if (result.startsWith("✅")) {
+                        event.getMessage().editMessage(result).setComponents(List.of()).queue();
+                    }
+                } catch (Exception e) {
+                    plugin.getLogger().log(Level.WARNING, "Whitelist undo failed", e);
+                    hook.editOriginal("Could not undo this request. Please contact a moderator.").queue();
+                }
+            }
+        });
+    }
+
+    String removeRequest(Request request) throws java.sql.SQLException {
+        String result = executeUnwhitelistCommand(request.ids());
+        if (result.startsWith("Error")) return "❌ Could not update the whitelist. Please contact a moderator.";
+        if (request.id() == 0 && result.equals("not whitelisted")) return "⚠️ `" + request.name() + "` is not whitelisted.";
+        int count = userWhitelistCount.getOrDefault(request.owner(), 0);
+        persist(request, Math.max(0, count - 1), false);
+        return "✅ `" + request.name() + "` removed from the whitelist.";
     }
 
     private void handleUnwhitelist(MessageReceivedEvent event, String username) {
         Message message = event.getMessage();
-        long discordId = event.getAuthor().getIdLong();
-
-        // Check ownership: user must own all resolved UUIDs or have the required role
-        Set<UUID> uuids = resolveUuids(username);
-        if (uuids.isEmpty()) {
-            message.reply("❌ **" + username + "** - Failed to resolve any UUIDs.").queue();
-            return;
-        }
-
-        if (!isAdmin(event.getMember())) {
-            for (UUID uuid : uuids) {
-                if (!isOwnedBy(uuid, discordId)) {
-                    message.reply("❌ **" + username + "** - You did not whitelist this player.").queue();
-                    message.addReaction(Emoji.fromUnicode("❌")).queue();
+        long owner = event.getAuthor().getIdLong();
+        try {
+            Request request = requests.byName(username, owner);
+            if (request == null) {
+                // Entries created before buttons were introduced only have UUID ownership.
+                Set<UUID> ids = resolveUuids(username);
+                if (ids.isEmpty()) {
+                    message.reply("Could not resolve `" + username + "`.").queue();
                     return;
                 }
-            }
-        }
-
-        String result = executeUnwhitelistCommand(uuids);
-
-        if (result.contains("Removed")) {
-            int currentCount = userWhitelistCount.getOrDefault(discordId, 0);
-            if (currentCount > 0) {
-                int updatedCount = currentCount - 1;
-                userWhitelistCount.put(discordId, updatedCount);
-                if (plugin.getDatabaseManager().getType() == xyz.qincai.celeryutils.database.DatabaseType.SQLITE) {
-                    plugin.getDatabaseManager().executeUpdate("INSERT OR REPLACE INTO discord_whitelist (discord_id, count) VALUES (?, ?)", discordId, updatedCount);
-                } else {
-                    plugin.getDatabaseManager().executeUpdate("INSERT INTO discord_whitelist (discord_id, count) VALUES (?, ?) ON DUPLICATE KEY UPDATE count=?", discordId, updatedCount, updatedCount);
+                Long recorded = requests.ownerOf(ids);
+                if (!isAdmin(event.getMember()) && (recorded == null || recorded != owner)) {
+                    message.reply("❌ You did not whitelist `" + username + "`.").queue();
+                    return;
                 }
+                if (recorded == null) {
+                    message.reply("`" + username + "` — " + executeUnwhitelistCommand(ids)).queue();
+                    return;
+                }
+                request = requests.byName(username, recorded);
+                if (request == null) request = new Request(0, recorded, username, ids);
             }
-            message.reply("✅ **" + username + "** - " + result).queue();
-            message.addReaction(Emoji.fromUnicode("✅")).queue();
-        } else if (result.contains("not whitelisted")) {
-            message.reply("⚠️ **" + username + "** - " + result).queue();
-            message.addReaction(Emoji.fromUnicode("⚠️")).queue();
-        } else {
-            message.reply("❌ **" + username + "** - " + result).queue();
-            message.addReaction(Emoji.fromUnicode("❌")).queue();
+            message.reply(removeRequest(request)).queue();
+        } catch (java.sql.SQLException e) {
+            plugin.getLogger().log(Level.WARNING, "Failed to remove whitelist request", e);
+            message.reply("Could not update this request. Please contact a moderator.").queue();
         }
     }
 
@@ -519,68 +527,20 @@ public class DiscordWhitelistChannelModule extends ListenerAdapter implements Ce
         }
     }
 
-    private boolean removeWhitelistEntries(Set<UUID> uuids) {
-        synchronized (whitelistFileLock) {
-            try {
-                File whitelistFile = new File(Bukkit.getWorldContainer(), "whitelist.json");
-                if (!whitelistFile.exists()) return false;
-
-                JsonElement parsed;
-                try (BufferedReader reader = Files.newBufferedReader(whitelistFile.toPath(), StandardCharsets.UTF_8)) {
-                    parsed = JsonParser.parseReader(reader);
+    private boolean removeWhitelistEntries(Set<UUID> uuids) throws Exception {
+        return Bukkit.getScheduler().callSyncMethod(plugin, () -> {
+            synchronized (whitelistFileLock) {
+                boolean removed = false;
+                for (UUID id : uuids) {
+                    var player = Bukkit.getOfflinePlayer(id);
+                    if (player.isWhitelisted()) {
+                        player.setWhitelisted(false);
+                        removed = true;
+                    }
                 }
-                if (!parsed.isJsonArray()) return false;
-
-                JsonArray entries = parsed.getAsJsonArray();
-                JsonArray cleaned = new JsonArray();
-                boolean anyRemoved = false;
-
-                for (JsonElement element : entries) {
-                    if (!element.isJsonObject()) {
-                        cleaned.add(element);
-                        continue;
-                    }
-                    JsonObject obj = element.getAsJsonObject();
-                    if (!obj.has("uuid")) {
-                        cleaned.add(element);
-                        continue;
-                    }
-                    UUID entryUuid;
-                    try {
-                        entryUuid = UUID.fromString(obj.get("uuid").getAsString());
-                    } catch (IllegalArgumentException ignored) {
-                        cleaned.add(element);
-                        continue;
-                    }
-                    if (uuids.contains(entryUuid)) {
-                        anyRemoved = true;
-                        continue;
-                    }
-                    cleaned.add(obj);
-                }
-
-                if (anyRemoved) {
-                    Files.writeString(
-                            whitelistFile.toPath(),
-                            new GsonBuilder().setPrettyPrinting().create().toJson(cleaned),
-                            StandardCharsets.UTF_8
-                    );
-                    Bukkit.getScheduler().callSyncMethod(plugin, () -> {
-                        try {
-                            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "whitelist reload");
-                        } catch (Exception e) {
-                            plugin.getLogger().log(Level.WARNING, "Failed to reload whitelist", e);
-                        }
-                        return null;
-                    }).get();
-                }
-
-                return anyRemoved;
-            } catch (Exception e) {
-                plugin.getLogger().log(Level.WARNING, "Failed to remove whitelist entries", e);
-                return false;
+                return removed;
             }
-        }
+        }).get();
     }
 
     private Set<UUID> resolveUuids(String username) {
@@ -601,34 +561,10 @@ public class DiscordWhitelistChannelModule extends ListenerAdapter implements Ce
         return uuids;
     }
 
-    private void storeOwnership(Set<UUID> uuids, long discordId) {
-        for (UUID uuid : uuids) {
-            if (plugin.getDatabaseManager().getType() == xyz.qincai.celeryutils.database.DatabaseType.SQLITE) {
-                plugin.getDatabaseManager().executeUpdate("INSERT OR REPLACE INTO whitelist_owners (uuid, discord_id) VALUES (?, ?)", uuid.toString(), discordId);
-            } else {
-                plugin.getDatabaseManager().executeUpdate("INSERT INTO whitelist_owners (uuid, discord_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE discord_id=?", uuid.toString(), discordId, discordId);
-            }
-        }
-    }
-
-    private boolean isOwnedBy(UUID uuid, long discordId) {
-        try (java.sql.Connection conn = plugin.getDatabaseManager().getConnection();
-             java.sql.PreparedStatement stmt = conn.prepareStatement("SELECT discord_id FROM whitelist_owners WHERE uuid = ?")) {
-            stmt.setString(1, uuid.toString());
-            try (java.sql.ResultSet rs = stmt.executeQuery()) {
-                return rs.next() && rs.getLong("discord_id") == discordId;
-            }
-        } catch (java.sql.SQLException e) {
-            plugin.getLogger().log(Level.WARNING, "Failed to check whitelist ownership for " + uuid, e);
-        }
-        return false;
-    }
-
-    private String executeWhitelistCommand(String username) {
+    private String executeWhitelistCommand(String username, Set<UUID> uuids) {
         try {
-            Set<UUID> uuids = resolveUuids(username);
             if (uuids.isEmpty()) {
-                return "Failed to resolve any UUIDs for " + username;
+                return "Could not resolve this username";
             }
 
             List<org.bukkit.OfflinePlayer> targets = new ArrayList<>();
@@ -636,28 +572,17 @@ public class DiscordWhitelistChannelModule extends ListenerAdapter implements Ce
                 targets.add(Bukkit.getOfflinePlayer(uuid));
             }
 
-            boolean allWhitelisted = true;
-            for (org.bukkit.OfflinePlayer p : targets) {
-                if (!p.isWhitelisted()) {
-                    allWhitelisted = false;
-                    break;
-                }
-            }
-
-            if (allWhitelisted) {
-                ensureWhitelistEntryNames(extractTargetNames(targets, username));
-                return "Player is already whitelisted";
-            }
-
-            // Execute the actual state change safely on the main thread
             try {
-                Bukkit.getScheduler().callSyncMethod(plugin, () -> {
-                    for (org.bukkit.OfflinePlayer p : targets) {
-                        p.setWhitelisted(true);
+                boolean added = Bukkit.getScheduler().callSyncMethod(plugin, () -> {
+                    synchronized (whitelistFileLock) {
+                        // Never claim an existing UUID after login cleanup removed its counterpart.
+                        if (targets.stream().anyMatch(org.bukkit.OfflinePlayer::isWhitelisted)) return false;
+                        for (var player : targets) player.setWhitelisted(true);
+                        ensureWhitelistEntryNames(extractTargetNames(targets, username));
+                        return true;
                     }
-                    ensureWhitelistEntryNames(extractTargetNames(targets, username));
-                    return null;
                 }).get();
+                if (!added) return "Already whitelisted";
                 // Clear any existing cleanup entries so first join triggers a fresh cleanup
                 for (org.bukkit.OfflinePlayer p : targets) {
                     UUID targetUuid = p.getUniqueId();

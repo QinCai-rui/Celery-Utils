@@ -24,6 +24,10 @@ Place the JAR from `target/` (or [releases](https://github.com/QinCai-rui/Celery
 | **Essentials**       | AFK, /killall, /gm, /tempban, MOTD    | —         |
 | **Nether Roof**      | Block Nether roof access at Y=128     | —         |
 
+### Discord whitelist
+
+Send one Minecraft username per message. Click **Undo** on the bot reply to remove your entry and free its slot. Only the requester can use the button. Deleting messages leaves the whitelist alone. For older entries, send `!remove WrongName` with the original spelling.
+
 ### Nether Roof
 
 Set `modules.nether-roof.enabled` to `true` in `plugins/CeleryUtils/config.yml` and run `/cu reload`.
