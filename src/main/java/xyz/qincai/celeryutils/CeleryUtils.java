@@ -12,6 +12,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import xyz.qincai.celeryutils.api.CeleryModule;
+import xyz.qincai.celeryutils.modules.ChunkLoaderModule;
 import xyz.qincai.celeryutils.modules.DiscordLinkModule;
 import xyz.qincai.celeryutils.modules.DiscordWhitelistChannelModule;
 import xyz.qincai.celeryutils.modules.EconomyPermissionsModule;
@@ -373,12 +374,18 @@ public class CeleryUtils extends JavaPlugin implements Listener {
         return databaseManager;
     }
 
+    private void loadChunkLoaderGuard() {
+        reloadModule("chunk-loader-guard", getConfig().getBoolean("modules.chunk-loader-guard.enabled"),
+                () -> new ChunkLoaderModule(this));
+    }
+
     private void loadNetherRoof() {
         reloadModule("nether-roof", getConfig().getBoolean("modules.nether-roof.enabled"),
                 () -> new NetherRoofModule(this));
     }
 
     private void initializeModules() {
+        loadChunkLoaderGuard();
         loadNetherRoof();
         if (isModuleEnabled("modules.discord-link.enabled", "modules.discord-sync.enabled")) {
             CeleryModule linkModule = new DiscordLinkModule(this);
@@ -660,6 +667,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             reloadModule("Discord Whitelist Channel", wantWhitelist, () -> new DiscordWhitelistChannelModule(this));
             reloadModule("Economy Permissions", wantEcon, () -> new EconomyPermissionsModule(this));
             reloadModule("Death Penalty", wantDeath, () -> new DeathPenaltyModule(this));
+            loadChunkLoaderGuard();
             loadNetherRoof();
             reloadModule("pvp-module", wantPvp, () -> new PvPModule(this));
             reloadModule("totemenhancements", wantTotem, () -> new TotemEnhancementsModule(this));

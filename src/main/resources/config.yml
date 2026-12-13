@@ -3,7 +3,7 @@
 
 # NOTE: BUMP VERSION WHEN MAKING CHANGES TO THIS FILE
 # SERVER ADMIN: do not touch
-config-version: 9
+config-version: 10
 
 global:
   debug: false
@@ -45,6 +45,8 @@ modules:
   pvp-module:
     enabled: false
   totemenhancements:
+    enabled: false
+  chunk-loader-guard:
     enabled: false
   nether-roof:
     enabled: false

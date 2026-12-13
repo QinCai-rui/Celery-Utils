@@ -23,6 +23,19 @@ Place the JAR from `target/` (or [releases](https://github.com/QinCai-rui/Celery
 | **TotemEnhancements**| Inventory totem activation + broadcast| —         |
 | **Essentials**       | AFK, /killall, /gm, /tempban, MOTD    | —         |
 | **Nether Roof**      | Block Nether roof access at Y=128     | —         |
+| **Chunk Loader Guard** | Stop unattended portal loops       | —         |
+
+### Chunk loader guard
+
+Enable `modules.chunk-loader-guard.enabled` in `plugins/CeleryUtils/config.yml` and run `/cu reload`.
+Items, mobs, minecarts and other non-player entities can enter Nether portals, End portals
+and End gateways only when a player is within simulation distance of the entrance in that world.
+This stops unattended portal loops once existing tickets expire. Players can always travel.
+Custom portals, plugin tickets and administrator force-loads are unaffected.
+
+To also stop ender pearls from loading chunks, set `misc.legacy-ender-pearl-behavior` to
+`true` in Paper's `config/paper-world-defaults.yml` and restart. Check for per-world overrides.
+This also restores the older behavior where pearls are not saved with the player on logout.
 
 ### Discord whitelist
 
