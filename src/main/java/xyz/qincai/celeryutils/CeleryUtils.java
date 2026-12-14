@@ -669,7 +669,12 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             reloadModule("Discord Whitelist Channel", wantWhitelist, () -> new DiscordWhitelistChannelModule(this));
             reloadModule("Economy Permissions", wantEcon, () -> new EconomyPermissionsModule(this));
             reloadModule("Death Penalty", wantDeath, () -> new DeathPenaltyModule(this));
-            reloadModule("afk", getConfig().getBoolean("modules.afk.enabled"), () -> new AfkModule(this));
+            boolean wantAfk = getConfig().getBoolean("modules.afk.enabled");
+            if (wantAfk && getModule("afk") instanceof AfkModule afk) {
+                afk.reloadSettings(getServer().getOnlinePlayers());
+            } else {
+                reloadModule("afk", wantAfk, () -> new AfkModule(this));
+            }
             loadChunkLoaderGuard();
             loadNetherRoof();
             reloadModule("pvp-module", wantPvp, () -> new PvPModule(this));

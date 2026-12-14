@@ -35,12 +35,27 @@ and both `afk` and `afklist` in its commands file before restarting. Existing
 use the same names with the `celeryutils.` prefix.
 
 Use `/afk` to toggle protection or `/afklist` to list away players. Manual entry
-has a 60-second cooldown. Returning is immediate. Automatic entry defaults to
+defaults to a 60-second cooldown. Returning is immediate. Automatic entry defaults to
 30 seconds of inactivity and kicking defaults to 600 seconds away. Set
 `timeout-seconds` or `kick-timeout-seconds` to -1 to disable that timer.
-Pushes and camera corrections cannot wake an away player. Press a movement
+By default, pushes and camera corrections cannot wake an away player. Press a movement
 key, interact, chat or use `/afk` to return. Older clients without movement
 input reporting can use `/afk`. Changes are logged without public broadcasts.
+
+Edit `modules.afk` in `plugins/CeleryUtils/config.yml` and run `/cu reload`.
+Reloading settings preserves current AFK sessions and their start times.
+Disabling the entire module ends protection.
+
+- `freeze-player` cancels position changes. `prevent-collisions` separately disables
+  entity collisions. Damage, targeting and item pickup each have their own switch.
+- `wake-on` controls movement keys, turning, chat, commands, interactions, attacks
+  and inventory actions. A disabled interaction, attack or inventory action is
+  cancelled while AFK. Turning can include server corrections. Keep it off to
+  avoid accidental wake-ups. The manual toggle always works.
+- `blocked-commands` takes command names without slashes. Namespaces are ignored.
+  `manual-cooldown-seconds: 0` removes the cooldown.
+- `messages` contains plain text. Use `{seconds}` in the cooldown message and
+  `{player}` in announcements. Title, tab prefix, broadcasts and logging are optional.
 
 ### Chunk loader guard
 

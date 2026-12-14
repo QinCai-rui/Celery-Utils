@@ -7,6 +7,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Input;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -30,7 +31,11 @@ public final class AfkModule implements CeleryModule, Listener {
     private final Map<UUID, Session> sessions = new HashMap<>();
     private final List<Command> commands = new ArrayList<>();
     private BukkitTask task;
-    private final long timeout, kickTimeout;
+    private ConfigurationSection config;
+    private long timeout, kickTimeout, cooldown;
+    private boolean freeze, preventCollisions, preventDamage, preventTarget, preventPickup;
+    private boolean wakeOnTurn, wakeOnKeys;
+    private Set<String> blockedCommands;
     private String permissionPrefix = "essentialsc.";
 
     private static final class Session {
@@ -48,8 +53,36 @@ public final class AfkModule implements CeleryModule, Listener {
     AfkModule(Plugin plugin, LongSupplier clock) {
         this.plugin = plugin;
         this.clock = clock;
-        timeout = plugin.getConfig().getLong("modules.afk.timeout-seconds", 30) * 1000;
-        kickTimeout = plugin.getConfig().getLong("modules.afk.kick-timeout-seconds", 600) * 1000;
+        loadSettings();
+    }
+
+    private void loadSettings() {
+        config = plugin.getConfig().getConfigurationSection("modules.afk");
+        if (config == null) config = new org.bukkit.configuration.MemoryConfiguration();
+        timeout = config.getLong("timeout-seconds", 30) * 1000;
+        kickTimeout = config.getLong("kick-timeout-seconds", 600) * 1000;
+        cooldown = config.getLong("manual-cooldown-seconds", 60) * 1000;
+        freeze = config.getBoolean("freeze-player", true);
+        preventCollisions = config.getBoolean("prevent-collisions", true);
+        preventDamage = config.getBoolean("prevent-damage", true);
+        preventTarget = config.getBoolean("prevent-mob-target", true);
+        preventPickup = config.getBoolean("prevent-pickup", true);
+        wakeOnKeys = config.getBoolean("wake-on.movement-keys", true);
+        wakeOnTurn = config.getBoolean("wake-on.camera-turn", false);
+        List<String> commands = config.isList("blocked-commands")
+                ? config.getStringList("blocked-commands") : List.of("spawn", "home", "tpa", "tpahere", "warp", "shop");
+        blockedCommands = commands.stream().map(s -> s.toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
+    }
+
+    public void reloadSettings(Collection<? extends Player> online) {
+        var protectedPlayers = online.stream().filter(this::away).toList();
+        protectedPlayers.forEach(p -> restore(p, session(p)));
+        loadSettings();
+        protectedPlayers.forEach(p -> apply(p, session(p)));
+    }
+
+    private String message(String key, String fallback) {
+        return config.getString("messages." + key, fallback);
     }
 
     @Override public String getName() { return "afk"; }
@@ -119,7 +152,7 @@ public final class AfkModule implements CeleryModule, Listener {
         // Only input ends AFK. The idle threshold only controls entry.
         if (s.away()) {
             if (kickTimeout > 0 && now - s.since >= kickTimeout && !p.hasPermission(permissionPrefix + "afk.bypass.kick"))
-                p.kick(Component.text("You were kicked for being AFK too long!"));
+                p.kick(Component.text(message("kick", "You were kicked for being AFK too long!")));
         } else if (timeout > 0 && now - s.active >= timeout && !p.hasPermission(permissionPrefix + "afk.bypass.auto")) {
             enter(p, s, "idle");
         }
@@ -131,8 +164,10 @@ public final class AfkModule implements CeleryModule, Listener {
             activity(p, "/afk");
             return;
         }
-        if (s.lastManual >= 0 && clock.getAsLong() - s.lastManual < 60000) {
-            p.sendMessage("Wait one minute between manual AFK entries.");
+        long remaining = cooldown - (clock.getAsLong() - s.lastManual);
+        if (s.lastManual >= 0 && remaining > 0) {
+            p.sendMessage(message("cooldown", "Wait {seconds}s before entering AFK again.")
+                    .replace("{seconds}", Long.toString((remaining + 999) / 1000)));
             return;
         }
         s.lastManual = clock.getAsLong();
@@ -141,15 +176,43 @@ public final class AfkModule implements CeleryModule, Listener {
 
     private void enter(Player p, Session s, String reason) {
         s.since = clock.getAsLong();
-        s.collidable = p.isCollidable();
-        p.setCollidable(false);
-        s.previousName = p.playerListName();
-        s.markedName = Component.text("[AFK] ", NamedTextColor.GOLD).append(s.previousName);
-        p.playerListName(s.markedName);
-        p.showTitle(Title.title(Component.text("You are now AFK", NamedTextColor.GOLD),
-                Component.text("Press a movement key or use /afk to return"),
-                Title.Times.times(Duration.ofMillis(300), Duration.ofDays(1), Duration.ofMillis(300))));
-        plugin.getLogger().info(p.getName() + " entered AFK (" + reason + ")");
+        apply(p, s);
+        transition(p, true, reason);
+    }
+
+    private void apply(Player p, Session s) {
+        if (preventCollisions) {
+            s.collidable = p.isCollidable();
+            p.setCollidable(false);
+        }
+        if (config.getBoolean("tab-prefix-enabled", true)) {
+            s.previousName = p.playerListName();
+            s.markedName = Component.text(message("tab-prefix", "[AFK] "), NamedTextColor.GOLD).append(s.previousName);
+            p.playerListName(s.markedName);
+        }
+        if (config.getBoolean("title-enabled", true)) {
+            p.showTitle(Title.title(Component.text(message("title", "You are now AFK"), NamedTextColor.GOLD),
+                    Component.text(message("subtitle", "Press a movement key or use /afk to return")),
+                    Title.Times.times(Duration.ofMillis(300), Duration.ofDays(1), Duration.ofMillis(300))));
+        }
+    }
+
+    private void restore(Player p, Session s) {
+        if (preventCollisions) p.setCollidable(s.collidable);
+        if (s.markedName != null && s.markedName.equals(p.playerListName())) p.playerListName(s.previousName);
+        s.markedName = null;
+        if (config.getBoolean("title-enabled", true)) p.clearTitle();
+    }
+
+    private void transition(Player p, boolean entering, String reason) {
+        if (config.getBoolean("log-transitions", true))
+            plugin.getLogger().info(p.getName() + (entering ? " entered" : " left") + " AFK (" + reason + ")");
+        if (config.getBoolean("broadcast-enabled", false)) {
+            String text = entering ? message("enter", "{player} is now AFK.") : message("leave", "{player} is no longer AFK.");
+            for (Player viewer : Bukkit.getOnlinePlayers()) {
+                if (viewer.canSee(p)) viewer.sendMessage(text.replace("{player}", p.getName()));
+            }
+        }
     }
 
     private void activity(Player p, String reason) {
@@ -157,10 +220,8 @@ public final class AfkModule implements CeleryModule, Listener {
         s.active = clock.getAsLong();
         if (!s.away()) return;
         s.since = -1;
-        p.setCollidable(s.collidable);
-        if (s.markedName.equals(p.playerListName())) p.playerListName(s.previousName);
-        p.clearTitle();
-        plugin.getLogger().info(p.getName() + " left AFK (" + reason + ")");
+        restore(p, s);
+        transition(p, false, reason);
     }
 
     @EventHandler public void join(PlayerJoinEvent e) { session(e.getPlayer()); }
@@ -177,7 +238,7 @@ public final class AfkModule implements CeleryModule, Listener {
     }
 
     @EventHandler public void input(PlayerInputEvent e) {
-        if (pressed(e.getInput())) activity(e.getPlayer(), "movement key");
+        if (pressed(e.getInput()) && (wakeOnKeys || !away(e.getPlayer()))) activity(e.getPlayer(), "movement key");
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -185,7 +246,8 @@ public final class AfkModule implements CeleryModule, Listener {
         Player p = e.getPlayer();
         // Position, camera corrections and stale held keys cannot prove new input.
         if (away(p)) {
-            if (e.hasChangedPosition()) e.setCancelled(true);
+            if (wakeOnTurn && e.hasChangedOrientation()) activity(p, "camera turn");
+            else if (freeze && e.hasChangedPosition()) e.setCancelled(true);
         } else if (e.hasChangedOrientation() || pressed(p.getCurrentInput())) {
             activity(p, "movement");
         }
@@ -193,34 +255,40 @@ public final class AfkModule implements CeleryModule, Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void damage(EntityDamageEvent e) {
-        if (e.getEntity() instanceof Player p && away(p)) e.setCancelled(true);
+        if (preventDamage && e.getEntity() instanceof Player p && away(p)) e.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void target(EntityTargetLivingEntityEvent e) {
-        if (e.getTarget() instanceof Player p && away(p)) e.setCancelled(true);
+        if (preventTarget && e.getTarget() instanceof Player p && away(p)) e.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void pickup(PlayerAttemptPickupItemEvent e) {
-        if (away(e.getPlayer())) e.setCancelled(true);
+        if (preventPickup && away(e.getPlayer())) e.setCancelled(true);
+    }
+
+    // Never let players attack or manipulate the world while remaining protected.
+    private void action(Player p, Cancellable event, String key, String reason) {
+        if (away(p) && !config.getBoolean("wake-on." + key, true)) event.setCancelled(true);
+        else activity(p, reason);
     }
 
     @EventHandler public void interact(PlayerInteractEvent e) {
-        if (e.getAction() != Action.PHYSICAL) activity(e.getPlayer(), "click");
+        if (e.getAction() != Action.PHYSICAL) action(e.getPlayer(), e, "interaction", "click");
     }
-    @EventHandler public void use(PlayerInteractEntityEvent e) { activity(e.getPlayer(), "entity interaction"); }
-    @EventHandler public void attack(PrePlayerAttackEntityEvent e) { activity(e.getPlayer(), "attack"); }
-    @EventHandler public void swap(PlayerSwapHandItemsEvent e) { activity(e.getPlayer(), "swap hands"); }
-    @EventHandler public void drop(PlayerDropItemEvent e) { activity(e.getPlayer(), "drop"); }
-    @EventHandler public void slot(PlayerItemHeldEvent e) { activity(e.getPlayer(), "hotbar"); }
+    @EventHandler public void use(PlayerInteractEntityEvent e) { action(e.getPlayer(), e, "interaction", "entity interaction"); }
+    @EventHandler public void attack(PrePlayerAttackEntityEvent e) { action(e.getPlayer(), e, "attack", "attack"); }
+    @EventHandler public void swap(PlayerSwapHandItemsEvent e) { action(e.getPlayer(), e, "inventory", "swap hands"); }
+    @EventHandler public void drop(PlayerDropItemEvent e) { action(e.getPlayer(), e, "inventory", "drop"); }
+    @EventHandler public void slot(PlayerItemHeldEvent e) { action(e.getPlayer(), e, "inventory", "hotbar"); }
     @EventHandler public void inventory(InventoryClickEvent e) {
-        if (e.getWhoClicked() instanceof Player p) activity(p, "inventory");
+        if (e.getWhoClicked() instanceof Player p) action(p, e, "inventory", "inventory");
     }
     @EventHandler public void chat(AsyncChatEvent e) {
         Player p = e.getPlayer();
         Bukkit.getScheduler().runTask(plugin, () -> {
-            if (isEnabled() && p.isOnline()) activity(p, "chat");
+            if (isEnabled() && p.isOnline() && (!away(p) || config.getBoolean("wake-on.chat", true))) activity(p, "chat");
         });
     }
 
@@ -229,11 +297,11 @@ public final class AfkModule implements CeleryModule, Listener {
         String name = e.getMessage().substring(1).split(" ", 2)[0].toLowerCase(Locale.ROOT);
         name = name.substring(name.lastIndexOf(':') + 1);
         if (name.equals("afk")) return; // The command itself performs the toggle.
-        if (away(e.getPlayer()) && Set.of("spawn", "home", "tpa", "tpahere", "warp", "shop").contains(name)) {
+        if (away(e.getPlayer()) && blockedCommands.contains(name)) {
             e.setCancelled(true);
-            e.getPlayer().sendMessage("Leave AFK with /afk first.");
+            e.getPlayer().sendMessage(message("blocked", "Leave AFK with /afk first."));
             return;
         }
-        activity(e.getPlayer(), "command");
+        if (!away(e.getPlayer()) || config.getBoolean("wake-on.commands", true)) activity(e.getPlayer(), "command");
     }
 }
