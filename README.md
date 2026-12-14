@@ -38,7 +38,8 @@ Use `/afk` to toggle protection or `/afklist` to list away players. Manual entry
 defaults to a 60-second cooldown. Returning is immediate. Automatic entry defaults to
 30 seconds of inactivity and kicking defaults to 600 seconds away. Set
 `timeout-seconds` or `kick-timeout-seconds` to -1 to disable that timer.
-By default, pushes and camera corrections cannot wake an away player. Press a movement
+Holding a movement key while riding keeps you active. Passive pushes and riding
+without input do not. Turn the camera, use inventory controls, press a movement
 key, interact, chat or use `/afk` to return. Older clients without movement
 input reporting can use `/afk`. Changes are logged without public broadcasts.
 
@@ -50,8 +51,9 @@ Disabling the entire module ends protection.
   entity collisions. Damage, targeting and item pickup each have their own switch.
 - `wake-on` controls movement keys, turning, chat, commands, interactions, attacks
   and inventory actions. A disabled interaction, attack or inventory action is
-  cancelled while AFK. Turning can include server corrections. Keep it off to
-  avoid accidental wake-ups. The manual toggle always works.
+  cancelled while AFK. Camera turns wake players by default on new installs. Existing
+  installs can set `wake-on.camera-turn: true`. Server rotation corrections may
+  also count as turns. The manual toggle always works.
 - `blocked-commands` takes command names without slashes. Namespaces are ignored.
   `manual-cooldown-seconds: 0` removes the cooldown.
 - `messages` contains plain text. Use `{seconds}` in the cooldown message and

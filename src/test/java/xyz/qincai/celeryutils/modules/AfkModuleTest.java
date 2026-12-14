@@ -10,6 +10,9 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 import org.bukkit.event.player.*;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -212,7 +215,8 @@ class AfkModuleTest {
         assertTrue(module.away(player));
     }
 
-    @Test void cameraTurningIsOptIn() throws Exception {
+    @Test void cameraTurningCanBeDisabled() throws Exception {
+        configure("wake-on:\n  camera-turn: false");
         manual();
         var from = new Location(world, 1, 64, 1);
         var to = from.clone();
@@ -222,5 +226,88 @@ class AfkModuleTest {
         configure("wake-on:\n  camera-turn: true");
         module.move(new PlayerMoveEvent(player, from, to));
         assertFalse(module.away(player));
+    }
+
+    @Test void continuousRidingDoesNotNeedRepeatedKeyEvents() {
+        var keys = mock(Input.class);
+        when(player.isInsideVehicle()).thenReturn(true);
+        when(player.getCurrentInput()).thenReturn(keys);
+        when(keys.isForward()).thenReturn(true);
+        module.input(new PlayerInputEvent(player, keys));
+        for (int i = 0; i < 90; i++) {
+            now += 1000;
+            module.check(player);
+            assertFalse(module.away(player));
+        }
+        when(keys.isForward()).thenReturn(false);
+        now += 30000;
+        module.check(player);
+        assertTrue(module.away(player));
+    }
+
+    @Test void mountedManualAfkIgnoresStaleKeysButRespondsToCamera() {
+        var keys = mock(Input.class);
+        when(player.isInsideVehicle()).thenReturn(true);
+        when(player.getCurrentInput()).thenReturn(keys);
+        when(keys.isForward()).thenReturn(true);
+        when(player.getYaw()).thenReturn(40f);
+        manual();
+        now += 1000;
+        module.check(player);
+        assertTrue(module.away(player));
+        when(player.getPitch()).thenReturn(1f);
+        module.check(player);
+        assertFalse(module.away(player));
+    }
+
+    @Test void cameraActivityWithoutMoveEventResetsIdleTimer() {
+        now += 29999;
+        when(player.getYaw()).thenReturn(0.5f);
+        module.check(player);
+        now += 29000;
+        module.check(player);
+        assertFalse(module.away(player));
+        now += 1000;
+        module.check(player);
+        assertTrue(module.away(player));
+    }
+
+    @Test void inventoryDragResetsIdleTimerAndWakesAwayPlayers() {
+        var drag = mock(InventoryDragEvent.class);
+        when(drag.getWhoClicked()).thenReturn(player);
+        now += 29000;
+        module.drag(drag);
+        now += 29000;
+        module.check(player);
+        assertFalse(module.away(player));
+        manual();
+        module.drag(drag);
+        assertFalse(module.away(player));
+    }
+
+    @Test void onlyPlayerInitiatedInventoryCloseWakesPlayer() {
+        manual();
+        var open = mock(InventoryOpenEvent.class);
+        when(open.getPlayer()).thenReturn(player);
+        module.open(open);
+        var close = mock(InventoryCloseEvent.class);
+        when(close.getPlayer()).thenReturn(player);
+        when(close.getReason()).thenReturn(InventoryCloseEvent.Reason.PLUGIN);
+        module.close(close);
+        assertTrue(module.away(player));
+        when(close.getReason()).thenReturn(InventoryCloseEvent.Reason.PLAYER);
+        module.close(close);
+        assertFalse(module.away(player));
+    }
+
+    @Test void forcedTeleportRotationDoesNotWakePlayer() {
+        manual();
+        var from = new Location(world, 1, 64, 1);
+        var to = new Location(world, 42, 80, 10, 90, 10);
+        module.teleport(new PlayerTeleportEvent(player, from, to));
+        when(player.getYaw()).thenReturn(90f);
+        when(player.getPitch()).thenReturn(10f);
+        module.check(player);
+        assertTrue(module.away(player));
     }
 }

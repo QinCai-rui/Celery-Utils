@@ -15,6 +15,10 @@ import org.bukkit.event.*;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.*;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.inventory.TradeSelectEvent;
 import org.bukkit.event.player.*;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -41,6 +45,18 @@ public final class AfkModule implements CeleryModule, Listener {
     private static final class Session {
         long active, since = -1, lastManual = -1;
         boolean collidable;
+        float yaw, pitch;
+        boolean sampled;
+
+        boolean sampleView(Player player) {
+            float nextYaw = player.getYaw(), nextPitch = player.getPitch();
+            boolean turned = sampled && (yaw != nextYaw || pitch != nextPitch);
+            yaw = nextYaw;
+            pitch = nextPitch;
+            sampled = true;
+            return turned;
+        }
+
         Component previousName, markedName;
         Session(long now) { active = now; }
         boolean away() { return since >= 0; }
@@ -68,7 +84,7 @@ public final class AfkModule implements CeleryModule, Listener {
         preventTarget = config.getBoolean("prevent-mob-target", true);
         preventPickup = config.getBoolean("prevent-pickup", true);
         wakeOnKeys = config.getBoolean("wake-on.movement-keys", true);
-        wakeOnTurn = config.getBoolean("wake-on.camera-turn", false);
+        wakeOnTurn = config.getBoolean("wake-on.camera-turn", true);
         List<String> commands = config.isList("blocked-commands")
                 ? config.getStringList("blocked-commands") : List.of("spawn", "home", "tpa", "tpahere", "warp", "shop");
         blockedCommands = commands.stream().map(s -> s.toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
@@ -149,6 +165,15 @@ public final class AfkModule implements CeleryModule, Listener {
         if (p.isDead()) return;
         Session s = session(p);
         long now = clock.getAsLong();
+        // Riders can steer continuously without another input change or player move.
+        // Sample controls, never the mount's displacement or other passengers' movement.
+        if (s.sampleView(p) && (!s.away() || wakeOnTurn)) {
+            activity(p, "camera turn");
+        }
+        if (!s.away() && p.isInsideVehicle() && pressed(p.getCurrentInput())) {
+            s.active = now;
+        }
+
         // Only input ends AFK. The idle threshold only controls entry.
         if (s.away()) {
             if (kickTimeout > 0 && now - s.since >= kickTimeout && !p.hasPermission(permissionPrefix + "afk.bypass.kick"))
@@ -175,6 +200,7 @@ public final class AfkModule implements CeleryModule, Listener {
     }
 
     private void enter(Player p, Session s, String reason) {
+        s.sampleView(p); // Ignore changes made before manual entry.
         s.since = clock.getAsLong();
         apply(p, s);
         transition(p, true, reason);
@@ -241,10 +267,21 @@ public final class AfkModule implements CeleryModule, Listener {
         if (pressed(e.getInput()) && (wakeOnKeys || !away(e.getPlayer()))) activity(e.getPlayer(), "movement key");
     }
 
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void teleport(PlayerTeleportEvent e) {
+        // A server teleport can rotate the camera without player input.
+        var destination = e.getTo();
+        Session s = sessions.get(e.getPlayer().getUniqueId());
+        if (s != null && destination != null) {
+            s.yaw = destination.getYaw();
+            s.pitch = destination.getPitch();
+        }
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void move(PlayerMoveEvent e) {
         Player p = e.getPlayer();
-        // Position, camera corrections and stale held keys cannot prove new input.
+        // Passive displacement alone must never wake a protected player.
         if (away(p)) {
             if (wakeOnTurn && e.hasChangedOrientation()) activity(p, "camera turn");
             else if (freeze && e.hasChangedPosition()) e.setCancelled(true);
@@ -285,6 +322,31 @@ public final class AfkModule implements CeleryModule, Listener {
     @EventHandler public void inventory(InventoryClickEvent e) {
         if (e.getWhoClicked() instanceof Player p) action(p, e, "inventory", "inventory");
     }
+    @EventHandler public void drag(InventoryDragEvent e) {
+        if (e.getWhoClicked() instanceof Player p) action(p, e, "inventory", "inventory drag");
+    }
+    @EventHandler public void trade(TradeSelectEvent e) {
+        if (e.getWhoClicked() instanceof Player p) action(p, e, "inventory", "trade selection");
+    }
+    @EventHandler public void open(InventoryOpenEvent e) {
+        // Plugins can open menus for idle players. Wait for actual input to remove protection.
+        if (e.getPlayer() instanceof Player p && !away(p)) activity(p, "inventory open");
+    }
+    @EventHandler public void close(InventoryCloseEvent e) {
+        if (e.getReason() == InventoryCloseEvent.Reason.PLAYER && e.getPlayer() instanceof Player p)
+            inventoryInput(p, "inventory close");
+    }
+    @EventHandler public void recipe(PlayerRecipeBookClickEvent e) {
+        inventoryInput(e.getPlayer(), "recipe selection");
+    }
+    @EventHandler public void recipeSettings(PlayerRecipeBookSettingsChangeEvent e) {
+        inventoryInput(e.getPlayer(), "recipe book");
+    }
+
+    private void inventoryInput(Player p, String reason) {
+        if (!away(p) || config.getBoolean("wake-on.inventory", true)) activity(p, reason);
+    }
+
     @EventHandler public void chat(AsyncChatEvent e) {
         Player p = e.getPlayer();
         Bukkit.getScheduler().runTask(plugin, () -> {
