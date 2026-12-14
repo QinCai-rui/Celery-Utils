@@ -21,9 +21,26 @@ Place the JAR from `target/` (or [releases](https://github.com/QinCai-rui/Celery
 | **Death Penalty**    | XP/money penalty on death             | Vault(*)  |
 | **PvP Module**       | Toggleable PvP with gear loadouts     | DB        |
 | **TotemEnhancements**| Inventory totem activation + broadcast| —         |
-| **Essentials**       | AFK, /killall, /gm, /tempban, MOTD    | —         |
+| **Essentials**       | /killall, /gm, /tempban, MOTD         | —         |
+| **AFK**              | Manual and automatic AFK protection   | —         |
 | **Nether Roof**      | Block Nether roof access at Y=128     | —         |
 | **Chunk Loader Guard** | Stop unattended portal loops       | —         |
+
+### AFK
+
+Enable `modules.afk.enabled`. When migrating from EssentialsC, disable its AFK system
+and both `afk` and `afklist` in its commands file before restarting. Existing
+`essentialsc.afk`, `essentialsc.afklist`, `essentialsc.afk.bypass.auto` and
+`essentialsc.afk.bypass.kick` permissions are reused when registered. Otherwise
+use the same names with the `celeryutils.` prefix.
+
+Use `/afk` to toggle protection or `/afklist` to list away players. Manual entry
+has a 60-second cooldown. Returning is immediate. Automatic entry defaults to
+30 seconds of inactivity and kicking defaults to 600 seconds away. Set
+`timeout-seconds` or `kick-timeout-seconds` to -1 to disable that timer.
+Pushes and camera corrections cannot wake an away player. Press a movement
+key, interact, chat or use `/afk` to return. Older clients without movement
+input reporting can use `/afk`. Changes are logged without public broadcasts.
 
 ### Chunk loader guard
 

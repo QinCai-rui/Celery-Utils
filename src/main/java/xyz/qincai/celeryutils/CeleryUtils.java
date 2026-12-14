@@ -12,6 +12,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import xyz.qincai.celeryutils.api.CeleryModule;
+import xyz.qincai.celeryutils.modules.AfkModule;
 import xyz.qincai.celeryutils.modules.ChunkLoaderModule;
 import xyz.qincai.celeryutils.modules.DiscordLinkModule;
 import xyz.qincai.celeryutils.modules.DiscordWhitelistChannelModule;
@@ -385,6 +386,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
     }
 
     private void initializeModules() {
+        reloadModule("afk", getConfig().getBoolean("modules.afk.enabled"), () -> new AfkModule(this));
         loadChunkLoaderGuard();
         loadNetherRoof();
         if (isModuleEnabled("modules.discord-link.enabled", "modules.discord-sync.enabled")) {
@@ -667,6 +669,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             reloadModule("Discord Whitelist Channel", wantWhitelist, () -> new DiscordWhitelistChannelModule(this));
             reloadModule("Economy Permissions", wantEcon, () -> new EconomyPermissionsModule(this));
             reloadModule("Death Penalty", wantDeath, () -> new DeathPenaltyModule(this));
+            reloadModule("afk", getConfig().getBoolean("modules.afk.enabled"), () -> new AfkModule(this));
             loadChunkLoaderGuard();
             loadNetherRoof();
             reloadModule("pvp-module", wantPvp, () -> new PvPModule(this));

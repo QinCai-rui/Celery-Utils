@@ -10,6 +10,7 @@ api-version: 1.21
 
 softdepend:
   - Vault
+  - EssentialsC
 
 commands:
   celeryutils:
@@ -19,6 +20,14 @@ commands:
 
 
 permissions:
+  celeryutils.afk:
+    default: true
+  celeryutils.afklist:
+    default: op
+  celeryutils.afk.bypass.auto:
+    default: op
+  celeryutils.afk.bypass.kick:
+    default: op
   celeryutils.pvp:
     description: Allow starting a PvP session
     default: op
