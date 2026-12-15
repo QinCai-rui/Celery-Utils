@@ -34,6 +34,8 @@ class AfkModuleTest {
         when(plugin.getConfig()).thenReturn(new YamlConfiguration());
         when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());
+        when(player.getWorld()).thenReturn(world);
+        when(player.getLocation()).thenReturn(new Location(world, 10, 64, 10));
         when(player.playerListName()).thenReturn(Component.text("Player"));
         when(player.isCollidable()).thenReturn(true);
         module = new AfkModule(plugin, () -> now);
