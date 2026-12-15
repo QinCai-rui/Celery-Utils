@@ -3,6 +3,7 @@ package xyz.qincai.celeryutils.command;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -11,7 +12,6 @@ import org.bukkit.scheduler.BukkitTask;
 import xyz.qincai.celeryutils.CeleryUtils;
 
 import java.util.*;
-import java.util.logging.Level;
 
 public class TempBanCommand implements CeleryCommand {
 
@@ -47,7 +47,8 @@ public class TempBanCommand implements CeleryCommand {
             return true;
         }
 
-        Player target = Bukkit.getPlayerExact(args[0]);
+        Player online = Bukkit.getPlayerExact(args[0]);
+        OfflinePlayer target = online != null ? online : Bukkit.getOfflinePlayerIfCached(args[0]);
         if (target == null) {
             sender.sendMessage(color(config.getString("messages.tempban-invalid-player", "&cPlayer &f%player% &cnot found.")
                     .replace("%player%", args[0])));
@@ -81,7 +82,7 @@ public class TempBanCommand implements CeleryCommand {
         target.banPlayer(reason, Date.from(java.time.Instant.ofEpochMilli(expiry)), senderName);
 
         BukkitTask unbanTask = Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            target.getServer().getBanList(org.bukkit.BanList.Type.NAME).pardon(target.getName());
+            Bukkit.getBanList(org.bukkit.BanList.Type.NAME).pardon(target.getName());
             tasks.remove(target.getUniqueId());
         }, ticks);
         tasks.put(target.getUniqueId(), unbanTask);
@@ -91,7 +92,7 @@ public class TempBanCommand implements CeleryCommand {
                 .replace("%sender%", senderName)
                 .replace("%duration%", durationStr)
                 .replace("%reason%", reason);
-        target.sendMessage(parse(bannedMsg));
+        if (online != null) online.sendMessage(parse(bannedMsg));
 
         String successMsg = config.getString("messages.tempban-success", "<green>Tempbanned <white>%player%</white> for <white>%duration%</white>.</green>")
                 .replace("%player%", target.getName())

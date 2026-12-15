@@ -151,6 +151,8 @@ movement across the roof is blocked. Keep server-side ceiling protection as a fa
 | `/tempban <p> <dur> [r]`     | `celeryutils.tempban`   | Essent.  |
 | `/kickall [reason]`          | `celeryutils.kickall`   | Essent.  |
 
+`/tempban` accepts online players and offline players whose names are in the server's player cache. For example, `/tempban Steve 2h30m Griefing`.
+
 ## Permissions
 
 | Permission                       | Default | Use                |
