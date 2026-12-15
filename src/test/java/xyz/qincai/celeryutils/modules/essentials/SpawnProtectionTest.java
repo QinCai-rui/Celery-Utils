@@ -7,6 +7,8 @@ import org.bukkit.block.BlockState;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.*;
+import org.bukkit.event.player.PlayerBucketEmptyEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.world.SpawnChangeEvent;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
@@ -47,6 +49,44 @@ class SpawnProtectionTest {
         return event.isCancelled();
     }
 
+    private void checkUse(Block b, boolean allowed) {
+        var click = mock(PlayerInteractEvent.class);
+        when(click.getPlayer()).thenReturn(player);
+        when(click.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+        when(click.getClickedBlock()).thenReturn(b);
+        protection.interact(click);
+        if (allowed) verify(click, never()).setCancelled(anyBoolean());
+        else verify(click).setCancelled(true);
+    }
+
+    @Test void bothHalvesOfExistingChestOpenWithoutGrantingPlacementOrBucketAccess() {
+        config.set("existing-blocks", List.of("-86 65 -77 CHEST", "-85 65 -77 CHEST"));
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        var chest = block(-86, 65, -77, Material.CHEST);
+        checkUse(chest, true);
+        checkUse(block(-85, 65, -77, Material.CHEST), true);
+        var place = mock(BlockPlaceEvent.class);
+        when(place.getPlayer()).thenReturn(player);
+        when(place.getBlockPlaced()).thenReturn(chest);
+        protection.place(place);
+        verify(place).setCancelled(true);
+        var empty = mock(PlayerBucketEmptyEvent.class);
+        when(empty.getPlayer()).thenReturn(player);
+        when(empty.getBlock()).thenReturn(chest);
+        protection.empty(empty);
+        verify(empty).setCancelled(true);
+
+        var chunk = mock(Chunk.class);
+        var data = mock(PersistentDataContainer.class);
+        when(chunk.getPersistentDataContainer()).thenReturn(data);
+        when(chest.getChunk()).thenReturn(chunk);
+        when(chest.getZ()).thenReturn(-76);
+        checkUse(chest, false);
+        when(chest.getZ()).thenReturn(-77);
+        when(chest.getType()).thenReturn(Material.BARREL);
+        checkUse(chest, false);
+    }
+
     @Test void oldWorldExceptionIsSpecificToPositionAndMaterial() {
         var b = block(-69, 34, -48, Material.GRAVEL);
         assertFalse(protectedFromMining(b));
@@ -82,11 +122,14 @@ class SpawnProtectionTest {
         protection.remember(place);
         protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
         assertFalse(protectedFromMining(b));
+        checkUse(b, true);
         when(b.getY()).thenReturn(-62);
         assertTrue(protectedFromMining(b));
+        checkUse(b, false);
         when(b.getY()).thenReturn(-63);
         protection.forget(new BlockBreakEvent(b, player));
         assertTrue(protectedFromMining(b));
+        checkUse(b, false);
     }
 
     @Test void protectsSecondPartOfMultiPlacement() {

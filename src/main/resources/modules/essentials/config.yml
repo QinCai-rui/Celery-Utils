@@ -17,7 +17,7 @@ spawn-protection:
   protect-terrain: true
   prevent-placement: true
   # The plugin tracks successful placements in this area, including staff edits.
-  # For older worlds, list verified exceptions as "x y z MATERIAL".
+  # Players can use and mine tracked blocks and matching "x y z MATERIAL" exceptions.
   existing-blocks: []
   always-breakable: [DRAGON_EGG]
   block-pistons: true

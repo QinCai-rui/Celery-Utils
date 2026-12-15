@@ -106,9 +106,8 @@ public final class SpawnProtection implements Listener {
         return new NamespacedKey("celeryutils", "placed/" + (b.getX() & 15) + "/" + b.getY() + "/" + (b.getZ() & 15));
     }
 
-    private boolean removable(Block b) {
+    private boolean playerPlaced(Block b) {
         String type = b.getType().name();
-        if (breakable.contains(type)) return true;
         if (!exceptions.isEmpty() && exceptions.contains(b.getX() + " " + b.getY() + " " + b.getZ() + " " + type)) return true;
         return type.equals(b.getChunk().getPersistentDataContainer().get(key(b), PersistentDataType.STRING));
     }
@@ -116,7 +115,9 @@ public final class SpawnProtection implements Listener {
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void mine(BlockBreakEvent event) {
         Block b = event.getBlock();
-        if (terrain && inside(b) && !removable(b)) deny(event, event.getPlayer());
+        if (terrain && inside(b) && !breakable.contains(b.getType().name()) && !playerPlaced(b)) {
+            deny(event, event.getPlayer());
+        }
     }
 
     @EventHandler(priority = MONITOR, ignoreCancelled = true)
@@ -152,7 +153,8 @@ public final class SpawnProtection implements Listener {
         if (!inside(b)) return;
         boolean trample = event.getAction() == Action.PHYSICAL
                 && (b.getType() == Material.FARMLAND || b.getType() == Material.TURTLE_EGG);
-        if (trample || (event.getAction() == Action.RIGHT_CLICK_BLOCK && !usable.contains(b.getType().name()))) {
+        if (trample || (event.getAction() == Action.RIGHT_CLICK_BLOCK
+                && !usable.contains(b.getType().name()) && !playerPlaced(b))) {
             deny(event, event.getPlayer());
         }
     }
