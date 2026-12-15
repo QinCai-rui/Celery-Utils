@@ -21,7 +21,7 @@ import xyz.qincai.celeryutils.modules.EconomyPermissionsModule;
 import xyz.qincai.celeryutils.modules.DeathPenaltyModule;
 import xyz.qincai.celeryutils.modules.NetherRoofModule;
 import xyz.qincai.celeryutils.modules.PvPModule;
-import xyz.qincai.celeryutils.modules.TotemEnhancementsModule;
+import xyz.qincai.celeryutils.modules.tweaks.VanillaTweaksModule;
 import xyz.qincai.celeryutils.modules.EssentialsModule;
 import xyz.qincai.celeryutils.updatechecker.UpdateChecker;
 import xyz.qincai.celeryutils.database.DatabaseManager;
@@ -76,6 +76,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
         }
 
         upgradeConfig("config.yml", new File(getDataFolder(), "config.yml"), "main config");
+        reloadConfig();
         upgradeConfig("modules/discord-link/config.yml", new File(getDataFolder(), "modules/discord-link/config.yml"), "Discord Link module config");
         upgradeConfig("modules/discord-whitelist-channel/config.yml", new File(getDataFolder(), "modules/discord-whitelist-channel/config.yml"), "Discord Whitelist Channel module config");
         upgradeConfig("modules/economy-permissions/config.yml", new File(getDataFolder(), "modules/economy-permissions/config.yml"), "Economy Permissions module config");
@@ -147,6 +148,10 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             }
 
             backupConfig(targetFile, label, (double) currentVersion, (double) defaultVersion);
+            if (resourcePath.equals("config.yml") && currentConfig.contains("modules.totemenhancements.enabled")
+                    && !currentConfig.contains("modules.vanilla-tweaks.totems")) {
+                currentConfig.set("modules.vanilla-tweaks.totems", currentConfig.getBoolean("modules.totemenhancements.enabled"));
+            }
             mergeMissingValues(currentConfig, defaultConfig, "");
             currentConfig.set("config-version", defaultVersion);
             saveYamlWithComments(targetFile, resourcePath, currentConfig);
@@ -440,15 +445,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             }
         }
 
-        if (getConfig().getBoolean("modules.totemenhancements.enabled", false)) {
-            CeleryModule totemModule = new TotemEnhancementsModule(this);
-            if (totemModule.initialize()) {
-                modules.put(totemModule.getName(), totemModule);
-                getLogger().info("✓ Loaded module: " + totemModule.getName());
-            } else {
-                getLogger().warning("✗ Failed to load module: " + totemModule.getName());
-            }
-        }
+        loadVanillaTweaks();
 
         if (getConfig().getBoolean("modules.essentials.enabled", false)) {
             CeleryModule utilityToolsModule = new EssentialsModule(this);
@@ -459,6 +456,14 @@ public class CeleryUtils extends JavaPlugin implements Listener {
                 getLogger().warning("✗ Failed to load module: " + utilityToolsModule.getName());
             }
         }
+    }
+
+    private void loadVanillaTweaks() {
+        String path = "modules/vanilla-tweaks/config.yml";
+        upgradeConfig(path, new File(getDataFolder(), path), "Vanilla Tweaks module config");
+        boolean enabled = getConfig().getBoolean("modules.vanilla-tweaks.enabled");
+        boolean totems = getConfig().getBoolean("modules.vanilla-tweaks.totems");
+        reloadModule("vanilla-tweaks", enabled || totems, () -> new VanillaTweaksModule(this, enabled, totems));
     }
 
     public CeleryModule getModule(String name) {
@@ -671,7 +676,6 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             boolean wantEcon = getConfig().getBoolean("modules.economy-permissions.enabled", false);
             boolean wantDeath = getConfig().getBoolean("modules.death-penalty.enabled", false);
             boolean wantPvp = getConfig().getBoolean("modules.pvp-module.enabled", false);
-            boolean wantTotem = getConfig().getBoolean("modules.totemenhancements.enabled", false);
             boolean wantUtilityTools = getConfig().getBoolean("modules.essentials.enabled", false);
 
             reloadModule("Discord Link", wantDiscord, () -> new DiscordLinkModule(this));
@@ -687,7 +691,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             loadChunkLoaderGuard();
             loadNetherRoof();
             reloadModule("pvp-module", wantPvp, () -> new PvPModule(this));
-            reloadModule("totemenhancements", wantTotem, () -> new TotemEnhancementsModule(this));
+            loadVanillaTweaks();
             reloadModule("essentials", wantUtilityTools, () -> new EssentialsModule(this));
 
             CeleryModule utilModule = modules.get("essentials");
@@ -752,7 +756,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             sender.sendMessage("§f/cu update §7- §7Check for plugin updates");
             sender.sendMessage("§f/cu reload §7- §7Reload configs and (re)load modules if changed");
         }
-        sender.sendMessage("§7Modules: §aDiscord Link, Discord Whitelist Channel, Economy Permissions, Death Penalty, PvP Module, TotemEnhancements, Utility Tools, Nether Roof");
+        sender.sendMessage("§7Modules: §aDiscord Link, Discord Whitelist Channel, Economy Permissions, Death Penalty, PvP Module, Vanilla Tweaks, Utility Tools, Nether Roof");
         sender.sendMessage("§7For more details use §b/cu help modules §7or §b/cu help [link|ecoperm|whitelist|utility|admin]§7.");
     }
 
@@ -787,7 +791,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
                 sender.sendMessage("§fDeath Penalty §7- §7Apply XP and/or money penalties when players die with keepInventory enabled.");
                 sender.sendMessage("§fNether Roof §7- §7Block access above Y=127 and return players to safety.");
                 sender.sendMessage("§fPvP Module §7- §7Enable toggleable PvP mode with saved gear loadouts via /pvp.");
-                sender.sendMessage("§fTotemEnhancements §7- §7Enhances totems with inventory activation, death broadcasts, and more.");
+                sender.sendMessage("§fVanilla Tweaks §7- §7Gameplay, discoveries, member history and optional totem enhancements.");
                 sender.sendMessage("§fUtility Tools §7- §7Includes /killall with cleanup controls and other utilities.");
             }
             case "utility", "killall", "tips" -> {

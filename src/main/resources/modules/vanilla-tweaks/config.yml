@@ -1,0 +1,137 @@
+config-version: 1
+# Do not run these alongside the Vanilla Refresh data pack.
+# The first start imports its scoreboard and advancement history into players.json.
+homing-xp: true
+crop-xp: true
+mob-health: true
+compass: true
+recovery-compass: true
+clock: true
+day-counter: true
+biome-discovery: true
+event-subtitles: true
+loyalty-return: true
+invisible-decorations: true
+armor-stands: true
+wearable-banners: true
+low-health-heartbeat: true
+jukebox-music: true
+pause-empty-world: true
+death-stats: true
+death-sounds: true
+join-leave-sounds: true
+first-join: true
+
+# Times are in server ticks (20 per second). Ranges are in blocks.
+xp:
+  range: 64
+  delay: 20
+  speed: 0.6
+  accelerate-after: 10
+  fast-speed: 1.2
+  # Refresh uses its original yellow-to-blue trail. Custom uses the particle below.
+  trail-style: refresh
+  # Set to 0 to hide the trail. For custom trails this is the interval in ticks.
+  particle-interval: 4
+  particle: END_ROD
+  include-death-xp: false
+  end-portal-exclusion: 16
+harvest:
+  amount: 1
+  # Chance from 0 to 1. Only ripe crops and attached fruit qualify.
+  chances:
+    wheat: 0.5
+    carrots: 0.5
+    potatoes: 0.5
+    beetroots: 0.5
+    nether_wart: 0.5
+    cocoa: 0.5
+    melon: 1.0
+    pumpkin: 1.0
+hud:
+  interval: 5
+  mob-range: 7
+  frame-clock-range: 5
+  biome-interval: 20
+  join-delay: 40
+  day-duration: 40
+  first-day: 1
+  subtitle-duration: 95
+  wither-range: 64
+  show-nether: true
+  show-end: true
+  show-outer-end: true
+  show-wither: true
+  show-mob-name: true
+  show-max-health: false
+  clock-24h: true
+  check-offhand: true
+interactions:
+  trident-height-above-minimum: 1
+  splash-range: 1.4
+  invisibility-uses: 10
+  item-frames: true
+  stands: true
+  give-arms: true
+  lever-poses: true
+  lever-range: 1.6
+  sneak-count: 3
+  sneak-window: 20
+  allow-banners: true
+  extra-wearables: [GLASS, TINTED_GLASS, "*_STAINED_GLASS", "*_FENCE_GATE", AZALEA, FLOWERING_AZALEA, JACK_O_LANTERN, COMPOSTER, HONEY_BLOCK, SLIME_BLOCK, ICE, END_ROD, OBSERVER, DISPENSER, DROPPER, BONE, OBSIDIAN]
+  heartbeat-health: 5
+  jukebox-range: 40
+  jukebox-repeat: 20
+  # primary selects the server's overworld, regardless of its folder name.
+  pause-worlds: [primary]
+
+# Use & color codes. Values inside braces are substituted as plain text.
+messages:
+  welcome: "&eA new player has joined the server! Member #{member} &f{player}"
+  death: "&a{player} &7survived &f{time} &7• &f{deaths} &7{unit}"
+  singular: "death"
+  plural: "deaths"
+  day: "&6Day {day}"
+  clock: "&6Day {day} • {time}"
+  compass: "&6{x}, {y}, {z} • {direction}"
+  recovery: "&6Last death: {x}, {y}, {z}"
+  no-death: "&6No previous death"
+  health: "&c ♥ {health}"
+  potion-uses: "&7Uses left: {uses}"
+  nether: "&eThe Nether"
+  end: "&eThe End"
+  outer-end: "&eThe Outer End"
+  wither: "&eThe Wither"
+
+# Sound ID, volume, pitch. Use an empty string to mute an individual cue.
+sounds:
+  first-join: "entity.player.levelup 0.4 0.5"
+  join: "entity.chicken.egg 0.5 1"
+  leave: "entity.chicken.egg 0.5 1.5"
+  heartbeat: "entity.warden.heartbeat 1 1.5"
+  equip: "item.armor.equip_generic 1 1"
+  discovery: "ui.toast.in 1 1"
+  global-death: true
+  # Attacker names take priority over damage causes.
+  death:
+    default: "entity.player.hurt 0.5 1"
+    wither: "entity.wither.ambient 0.5 1"
+    warden: "entity.warden.attack_impact 0.5 1"
+    ender_dragon: "entity.ender_dragon.ambient 0.5 1"
+    ravager: "entity.ravager.stunned 0.5 1"
+    elder_guardian: "entity.elder_guardian.ambient 0.5 1"
+    fall: "entity.player.big_fall 0.5 1"
+    void: "ambient.soul_sand_valley.mood 0.5 1"
+    drowning: "ambient.underwater.enter 0.5 1"
+    lava: "block.lava.pop 0.5 1"
+    fire: "entity.generic.burn 0.5 1"
+    fire_tick: "entity.generic.burn 0.5 1"
+    hot_floor: "entity.generic.burn 0.5 1"
+    withering: "entity.phantom.ambient 0.5 1"
+    trident: "item.trident.hit_ground 0.5 1"
+    projectile: "entity.arrow.hit 0.5 1"
+    block_explosion: "entity.generic.explode 0.5 1"
+    entity_explosion: "entity.generic.explode 0.5 1"
+    magic: "entity.witch.drink 0.5 1"
+    poison: "entity.witch.drink 0.5 1"
+    fly_into_wall: "block.soul_sand.break 0.5 1"

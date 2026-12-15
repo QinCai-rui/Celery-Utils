@@ -20,11 +20,29 @@ Place the JAR from `target/` (or [releases](https://github.com/QinCai-rui/Celery
 | **Economy Perms**    | Grant/purchase perms based on balance | Vault     |
 | **Death Penalty**    | XP/money penalty on death             | Vault(*)  |
 | **PvP Module**       | Toggleable PvP with gear loadouts     | DB        |
-| **TotemEnhancements**| Inventory totem activation + broadcast| —         |
+| **Vanilla Tweaks** | XP, discoveries, displays, player history and optional totems | — |
 | **Essentials**       | /killall, /gm, /tempban, MOTD         | —         |
 | **AFK**              | Manual and automatic AFK protection   | —         |
 | **Nether Roof**      | Block Nether roof access at Y=128     | —         |
 | **Chunk Loader Guard** | Stop unattended portal loops       | —         |
+
+### Switch from Vanilla Refresh to Vanilla Tweaks
+
+1. Stop the server and back up the world and `plugins/CeleryUtils`.
+2. Move Vanilla Refresh out of `world/datapacks`. Keep the scoreboard, player stats and advancement files in place.
+3. In `plugins/CeleryUtils/config.yml`, set `modules.vanilla-tweaks.enabled` to `true`.
+4. Start the server. Check the `Vanilla Tweaks imported` log entry for the profile count and last member number.
+5. Back up `plugins/CeleryUtils/modules/vanilla-tweaks/players.json` with the world. The module reads that file on subsequent starts.
+
+The first import matches players by UUID, including offline players. It preserves member numbers, death counts, survival time, last death coordinates and discoveries.
+The module uses Minecraft playtime to advance the survival timer, so time offline does not count.
+
+Edit [the module settings](src/main/resources/modules/vanilla-tweaks/config.yml) under `plugins/CeleryUtils/modules/vanilla-tweaks/` and run `/cu reload`.
+Each feature has a switch. To wear a banner, hold it with an empty helmet slot and sneak three times within one second.
+Crop XP applies to player harvests. The module removes old crop markers as chunks load.
+
+The independent `modules.vanilla-tweaks.totems` switch inherits the old `modules.totemenhancements.enabled` value.
+Totem permissions, messages and behavior still use `modules/totemenhancements/config.yml`.
 
 ### AFK
 

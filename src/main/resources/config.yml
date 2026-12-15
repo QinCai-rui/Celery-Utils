@@ -3,7 +3,7 @@
 
 # NOTE: BUMP VERSION WHEN MAKING CHANGES TO THIS FILE
 # SERVER ADMIN: do not touch
-config-version: 14
+config-version: 15
 
 global:
   debug: false
@@ -89,8 +89,10 @@ modules:
     enabled: false
   pvp-module:
     enabled: false
-  totemenhancements:
+  vanilla-tweaks:
     enabled: false
+    # Independent so existing totem-only installations keep their behavior.
+    totems: false
   chunk-loader-guard:
     enabled: false
   nether-roof:

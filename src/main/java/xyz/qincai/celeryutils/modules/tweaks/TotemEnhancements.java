@@ -1,4 +1,4 @@
-package xyz.qincai.celeryutils.modules;
+package xyz.qincai.celeryutils.modules.tweaks;
 
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -24,7 +24,6 @@ import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 import xyz.qincai.celeryutils.CeleryUtils;
-import xyz.qincai.celeryutils.api.CeleryModule;
 
 import java.io.File;
 import java.util.HashSet;
@@ -33,7 +32,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-public class TotemEnhancementsModule implements CeleryModule, Listener {
+final class TotemEnhancements implements Listener {
 
     private final CeleryUtils plugin;
     private FileConfiguration config;
@@ -46,17 +45,11 @@ public class TotemEnhancementsModule implements CeleryModule, Listener {
     private final Map<UUID, BukkitTask> levitationTasks = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> fastLevitationTicks = new ConcurrentHashMap<>();
 
-    public TotemEnhancementsModule(CeleryUtils plugin) {
+    TotemEnhancements(CeleryUtils plugin) {
         this.plugin = plugin;
     }
 
-    @Override
-    public String getName() {
-        return "totemenhancements";
-    }
-
-    @Override
-    public boolean initialize() {
+    void initialize() {
         this.configFile = new File(plugin.getDataFolder(), "modules/totemenhancements/config.yml");
         if (!configFile.exists()) {
             plugin.saveResource("modules/totemenhancements/config.yml", false);
@@ -66,10 +59,8 @@ public class TotemEnhancementsModule implements CeleryModule, Listener {
         HandlerList.unregisterAll(this);
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
 
-        return true;
     }
 
-    @Override
     public void disable() {
         for (BukkitTask task : levitationTasks.values()) {
             task.cancel();
@@ -82,11 +73,6 @@ public class TotemEnhancementsModule implements CeleryModule, Listener {
         fastLevitationTicks.clear();
 
         HandlerList.unregisterAll(this);
-    }
-
-    @Override
-    public boolean isEnabled() {
-        return plugin.getConfig().getBoolean("modules.totemenhancements.enabled", false);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = false)

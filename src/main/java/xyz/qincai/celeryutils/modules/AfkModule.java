@@ -11,6 +11,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Mob;
 import org.bukkit.event.*;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.*;
@@ -43,7 +44,7 @@ public final class AfkModule implements CeleryModule, Listener {
     private String permissionPrefix = "essentialsc.";
 
     private static final class Session {
-        long active, since = -1, lastManual = -1;
+        long active, since = -1, lastManual = -1, nextTargetScan;
         boolean collidable;
         float yaw, pitch;
         boolean sampled;
@@ -176,6 +177,10 @@ public final class AfkModule implements CeleryModule, Listener {
 
         // Only input ends AFK. The idle threshold only controls entry.
         if (s.away()) {
+            if (preventTarget && now >= s.nextTargetScan) {
+                clearTargets(p);
+                s.nextTargetScan = now + 5000;
+            }
             if (kickTimeout > 0 && now - s.since >= kickTimeout && !p.hasPermission(permissionPrefix + "afk.bypass.kick"))
                 p.kick(Component.text(message("kick", "You were kicked for being AFK too long!")));
         } else if (timeout > 0 && now - s.active >= timeout && !p.hasPermission(permissionPrefix + "afk.bypass.auto")) {
@@ -203,7 +208,19 @@ public final class AfkModule implements CeleryModule, Listener {
         s.sampleView(p); // Ignore changes made before manual entry.
         s.since = clock.getAsLong();
         apply(p, s);
+        if (preventTarget) {
+            clearTargets(p);
+            s.nextTargetScan = s.since + 5000;
+        }
         transition(p, true, reason);
+    }
+
+    private void clearTargets(Player player) {
+        for (Mob mob : player.getWorld().getNearbyEntitiesByType(Mob.class, player.getLocation(), 64)) {
+            if (!player.equals(mob.getTarget())) continue;
+            mob.setTarget(null);
+            if (mob.getTarget() == null) mob.getPathfinder().stopPathfinding();
+        }
     }
 
     private void apply(Player p, Session s) {
