@@ -1,0 +1,48 @@
+config-version: 1
+# Set either timeout to -1 to disable it. Cooldown only limits entry.
+timeout-seconds: 30
+kick-timeout-seconds: 600
+manual-cooldown-seconds: 60
+freeze-player: true
+prevent-collisions: true
+prevent-damage: true
+prevent-mob-target: true
+target-scan-seconds: 5
+target-scan-radius: 64
+prevent-pickup: true
+# Passive movement never wakes players, even with freezing off.
+# Disabled interactions, attacks and inventory actions are cancelled while AFK.
+wake-on:
+  movement-keys: true
+  camera-turn: true
+  chat: true
+  commands: true
+  interaction: true
+  attack: true
+  inventory: true
+log-transitions: true
+broadcast-enabled: false
+title-enabled: true
+tab-prefix-enabled: true
+messages:
+  list: "AFK: {players}"
+  empty-list: "none"
+  players-only: "Only players can toggle AFK."
+  title: "You are now AFK"
+  subtitle: "Press a movement key or use /afk to return"
+  tab-prefix: "[AFK] "
+  kick: "You were kicked for being AFK too long!"
+  cooldown: "Wait {seconds}s before entering AFK again."
+  blocked: "Leave AFK with /afk first."
+  enter: "{player} is now AFK."
+  leave: "{player} is no longer AFK."
+# Command names without a slash. Use [] to allow all commands.
+blocked-commands:
+  - spawn
+  - home
+  - tpa
+  - tpahere
+  - warp
+  - shop
+title-fade-millis: 300
+title-duration-seconds: 86400

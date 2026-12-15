@@ -89,7 +89,7 @@ public class EconomyPermissionsModule implements CeleryModule, Listener {
             Bukkit.getPluginManager().registerEvents(this, plugin);
             
             enabled = true;
-            runPeriodicCheck(); // Start periodic balance checking
+            runPeriodicCheck(cfg.getInt("check-interval-seconds", 300));
             plugin.getLogger().info("Economy Permissions module initialized!");
             return true;
             
@@ -246,15 +246,16 @@ public class EconomyPermissionsModule implements CeleryModule, Listener {
     /**
      * Periodically check all online players
      */
-    public void runPeriodicCheck() {
+    private void runPeriodicCheck(int seconds) {
         if (!isEnabled()) return;
         if (periodicCheckTask != null) periodicCheckTask.cancel();
+        if (seconds <= 0) return;
 
         periodicCheckTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             for (Player player : Bukkit.getOnlinePlayers()) {
                 checkPlayerBalance(player);
             }
-        }, 20L * 60 * 5, 20L * 60 * 5); // Every 5 minutes
+        }, 20L * seconds, 20L * seconds);
     }
 
     /**

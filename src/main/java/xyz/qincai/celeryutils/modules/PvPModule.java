@@ -111,7 +111,7 @@ public class PvPModule implements CeleryModule, Listener {
 
         this.pvpItemKey = new NamespacedKey(plugin, "pvp_item");
 
-        this.registrar = new CommandRegistrar(plugin);
+        this.registrar = new CommandRegistrar(plugin, config);
         registrar.register("pvp", "Toggle PvP loadout or manage gear", new PvPCommand(this, config), true);
 
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
@@ -121,6 +121,7 @@ public class PvPModule implements CeleryModule, Listener {
 
     @Override
     public void disable() {
+        org.bukkit.event.HandlerList.unregisterAll(this);
         if (registrar != null) registrar.unregisterAll();
 
         for (UUID uuid : new ArrayList<>(activePvpPlayers)) {
@@ -234,7 +235,7 @@ public class PvPModule implements CeleryModule, Listener {
     public void togglePvP(Player player) {
         UUID uuid = player.getUniqueId();
         
-        if (lastCombatTime.containsKey(uuid) && System.currentTimeMillis() - lastCombatTime.get(uuid) < 15000) {
+        if (lastCombatTime.containsKey(uuid) && System.currentTimeMillis() - lastCombatTime.get(uuid) < config.getLong("options.combat-lock-seconds", 15) * 1000L) {
             player.sendMessage(ChatColor.translateAlternateColorCodes('&', config.getString("messages.cannot-toggle-in-combat", "&cYou cannot toggle PvP mode while in combat!")));
             return;
         }

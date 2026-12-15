@@ -3,7 +3,42 @@
 
 # NOTE: BUMP VERSION WHEN MAKING CHANGES TO THIS FILE
 # SERVER ADMIN: do not touch
-config-version: 8
+config-version: 9
+
+# Set spawn-protection=0 in server.properties and restart before enabling.
+spawn-protection:
+  enabled: false
+  # "primary" or a loaded world name. Follows that world's spawn, at every Y.
+  world: primary
+  # Inclusive square: 16 protects 33 x 33 blocks.
+  radius: 16
+  # Applies to direct edits only. Leave blank to restrict operators too.
+  bypass-permission: celeryutils.spawn.bypass
+  protect-terrain: true
+  prevent-placement: true
+  # The plugin tracks successful placements in this area, including staff edits.
+  # For older worlds, list verified exceptions as "x y z MATERIAL".
+  existing-blocks: []
+  always-breakable: [DRAGON_EGG]
+  block-pistons: true
+  block-fluids: true
+  block-dispensers: true
+  block-falling-blocks: true
+  block-entity-changes: true
+  block-growth: true
+  block-fire: true
+  block-explosions: true
+  block-portal-creation: true
+  # Block right-click edits, such as stripping logs or making dirt paths.
+  block-interactions: true
+  # Exact material names for public facilities. Placement/bucket checks still apply.
+  usable-blocks: [ENDER_CHEST, CRAFTING_TABLE]
+  # Plain action bar text. Empty disables it.
+  message: "World spawn is protected."
+
+gm:
+  enabled: true
+  command-permission: "celeryutils.gamemode"
 
 killall:
   # Set to false to disable /killall command handling.
@@ -16,6 +51,7 @@ killall:
   include-named-entities: false
 
 tempban:
+  message-reason: "Temporary ban"
   # Set to false to disable /tempban command handling.
   enabled: true
 
@@ -23,6 +59,7 @@ tempban:
   command-permission: "celeryutils.tempban"
 
 kickall:
+  message-reason: "Kicked by operator"
   # Set to false to disable /kickall command handling.
   enabled: true
 
@@ -77,6 +114,11 @@ tips:
 
   # Number of tips displayed per page.
   per-page: 5
+  separator-width: 45
+  previous: "  « Previous  "
+  next: "  Next »  "
+  page: "Page {page}/{total}"
+  hover: "Go to page {page}"
 
   # Title shown at the top of the tips list. Supports MiniMessage.
   title: "<gold><bold>Tips</bold></gold>"
@@ -92,6 +134,14 @@ resource-packs:
   # Packs are defined in packs.yml (see that file for documentation).
 
 messages:
+  tips-players-only: "<red>Only players can use /tips."
+  tips-empty: "<red>No tips are available."
+  tips-invalid: "<red>Invalid page number: "
+  gm-players-only: "&cOnly players can use /gm."
+  gm-usage: "&cUsage: /gm <0|1|2|3|survival|creative|adventure|spectator>"
+  gm-unknown: "&cUnknown gamemode: &f%mode%"
+  gm-success: "&aGamemode set to &f%mode%"
+  tempban-login: "<red>You are temporarily banned.</red>\n<red>Reason:</red> <white><reason></white>\n<red>Remaining time:</red> <yellow><remaining></yellow>"
   no-permission: "&cYou do not have permission to use this command."
   killall-disabled: "&cKillall command is disabled."
   killall-usage: "&cUsage: /killall <selector|entity_type> [world]"

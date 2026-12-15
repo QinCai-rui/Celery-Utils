@@ -20,6 +20,9 @@ commands:
 
 
 permissions:
+  celeryutils.spawn.bypass:
+    description: Edit terrain and place removable blocks at world spawn
+    default: op
   celeryutils.afk:
     default: true
   celeryutils.afklist:

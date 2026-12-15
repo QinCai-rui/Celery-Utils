@@ -1,0 +1,4 @@
+config-version: 1
+# Cache names from denied login attempts until DiscordSRV confirms the link.
+name-cache-minutes: 15
+name-cache-size: 1024

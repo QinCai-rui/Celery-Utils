@@ -28,28 +28,32 @@ public class PvPCommand implements CeleryCommand {
     public String getDescription() { return "Toggle PvP loadout or manage gear"; }
 
     @Override
-    public String getPermission() { return "celeryutils.pvp"; }
+    public String getPermission() { return config.getString("options.command-permission", "celeryutils.pvp"); }
+
+    private String message(String key, String fallback) {
+        return ChatColor.translateAlternateColorCodes('&', config.getString("messages." + key, "&c" + fallback));
+    }
 
     @Override
     public boolean onCommand(CommandSender sender, org.bukkit.command.Command command, String label, String[] args) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(ChatColor.RED + "Only players can use this command.");
+            sender.sendMessage(message("players-only", "Only players can use this command."));
             return true;
         }
 
         if (player.isDead()) {
-            player.sendMessage(ChatColor.RED + "You cannot do this while dead.");
+            player.sendMessage(message("dead", "You cannot do this while dead."));
             return true;
         }
 
         if (args.length == 0) {
-            player.sendMessage(ChatColor.RED + "Usage: /pvp <gear|toggle>");
+            player.sendMessage(message("usage", "Usage: /pvp <gear|toggle>"));
             return true;
         }
 
         if (args[0].equalsIgnoreCase("gear")) {
             if (module.isActivePvpPlayer(player.getUniqueId())) {
-                player.sendMessage(ChatColor.RED + "You cannot edit your gear while PvP is active!");
+                player.sendMessage(message("gear-locked", "You cannot edit your gear while PvP is active!"));
                 return true;
             }
             module.openGearGUI(player);
@@ -63,7 +67,7 @@ public class PvPCommand implements CeleryCommand {
             return true;
         }
 
-        player.sendMessage(ChatColor.RED + "Usage: /pvp <gear|toggle>");
+        player.sendMessage(message("usage", "Usage: /pvp <gear|toggle>"));
         return true;
     }
 

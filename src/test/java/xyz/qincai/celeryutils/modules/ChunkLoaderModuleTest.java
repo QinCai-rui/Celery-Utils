@@ -40,6 +40,14 @@ class ChunkLoaderModuleTest {
     }
 
     @Test
+    void exitPortalStillDeliversItemsAndFallingBlocksToSpawn() {
+        when(world.getEnvironment()).thenReturn(World.Environment.THE_END);
+        assertFalse(blocked(mock(Item.class), PortalType.ENDER));
+        assertFalse(blocked(mock(org.bukkit.entity.FallingBlock.class), PortalType.ENDER));
+        assertTrue(blocked(mock(Item.class), PortalType.END_GATEWAY));
+    }
+
+    @Test
     void checksBothAxesAndEachPlayersSimulationDistanceWithoutLoadingChunks() {
         var item = mock(Item.class);
         when(world.getPlayers()).thenReturn(List.of(player));

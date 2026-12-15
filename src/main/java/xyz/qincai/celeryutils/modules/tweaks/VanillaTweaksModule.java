@@ -65,7 +65,8 @@ public final class VanillaTweaksModule implements CeleryModule, Listener {
             for (World world : Bukkit.getWorlds()) mechanics.seed(world);
             tasks.add(Bukkit.getScheduler().runTaskTimer(plugin, mechanics::tick, 1, 1));
             tasks.add(Bukkit.getScheduler().runTaskTimer(plugin, displays::tick, settings.interval, settings.interval));
-            tasks.add(Bukkit.getScheduler().runTaskTimer(plugin, this::save, 200, 200));
+            long saveInterval = Math.max(1, config.getLong("history-save-ticks", 200));
+            tasks.add(Bukkit.getScheduler().runTaskTimer(plugin, this::save, saveInterval, saveInterval));
             setPaused(Bukkit.getOnlinePlayers().isEmpty());
             return true;
         } catch (Exception ex) {

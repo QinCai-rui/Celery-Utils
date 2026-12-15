@@ -90,7 +90,8 @@ public class DiscordLinkModule extends ListenerAdapter implements CeleryModule, 
             }
 
             Bukkit.getPluginManager().registerEvents(this, plugin);
-            cleanupTask = Bukkit.getScheduler().runTaskTimer(plugin, this::cleanupExpiredRequests, 20L * 30, 20L * 30);
+            long interval = 20L * Math.max(1, moduleConfig.getInt("linking.cleanup-seconds", 30));
+            cleanupTask = Bukkit.getScheduler().runTaskTimer(plugin, this::cleanupExpiredRequests, interval, interval);
 
             Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
                 try {

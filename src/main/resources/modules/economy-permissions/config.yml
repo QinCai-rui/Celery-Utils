@@ -2,7 +2,10 @@
 
 # NOTE: BUMP VERSION WHEN MAKING CHANGES TO THIS FILE
 # SERVER ADMIN: do not touch
-config-version: 2
+config-version: 3
+
+# Set to 0 to disable periodic balance checks.
+check-interval-seconds: 300
 
 # Define permission rules by key
 rules:

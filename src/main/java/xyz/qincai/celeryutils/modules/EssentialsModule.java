@@ -11,6 +11,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.server.ServerListPingEvent;
@@ -24,6 +25,7 @@ import xyz.qincai.celeryutils.command.KillAllCommand;
 import xyz.qincai.celeryutils.command.TempBanCommand;
 import xyz.qincai.celeryutils.command.TipsCommand;
 import xyz.qincai.celeryutils.modules.essentials.ResourcePackManager;
+import xyz.qincai.celeryutils.modules.essentials.SpawnProtection;
 
 import java.io.File;
 import java.io.IOException;
@@ -46,6 +48,7 @@ public class EssentialsModule implements CeleryModule, Listener {
     private CommandRegistrar registrar;
     private final Map<UUID, BukkitTask> tempbanTasks = new HashMap<>();
     private ResourcePackManager resourcePackManager;
+    private SpawnProtection spawnProtection;
 
     private List<Component> motdComponents = Collections.emptyList();
     private int motdCurrentIndex;
@@ -69,11 +72,25 @@ public class EssentialsModule implements CeleryModule, Listener {
         }
         this.config = YamlConfiguration.loadConfiguration(configFile);
 
-        this.registrar = new CommandRegistrar(plugin);
+        this.registrar = new CommandRegistrar(plugin, config);
         registerCommands();
 
         PluginManager pluginManager = plugin.getServer().getPluginManager();
         pluginManager.registerEvents(this, plugin);
+        if (config.getBoolean("spawn-protection.enabled")) {
+            var settings = config.getConfigurationSection("spawn-protection");
+            String name = settings.getString("world", "primary");
+            var world = name.equals("primary") ? Bukkit.getWorlds().getFirst() : Bukkit.getWorld(name);
+            if (world == null || settings.getInt("radius", 16) < 0) {
+                plugin.getLogger().severe("Spawn protection inactive: check spawn-protection.world and radius.");
+            } else {
+                if (Bukkit.getSpawnRadius() > 0) {
+                    plugin.getLogger().warning("Vanilla protection can prevent block recovery. Set spawn-protection=0 in server.properties and restart.");
+                }
+                spawnProtection = new SpawnProtection(world, settings, plugin.getLogger());
+                pluginManager.registerEvents(spawnProtection, plugin);
+            }
+        }
 
         initializeMotd();
 
@@ -85,7 +102,7 @@ public class EssentialsModule implements CeleryModule, Listener {
 
     private void registerCommands() {
         registrar.register("killall", "Remove entities by category or type", new KillAllCommand(plugin, config), config.getBoolean("killall.enabled", true));
-        registrar.register("gm", "Quick gamemode switch", new GameModeCommand(plugin, config), true);
+        registrar.register("gm", "Quick gamemode switch", new GameModeCommand(config), config.getBoolean("gm.enabled", true));
         registrar.register("tempban", "Temporarily ban a player", new TempBanCommand(plugin, config, tempbanTasks), config.getBoolean("tempban.enabled", true));
         registrar.register("kickall", "Kick all players from the server", new KickAllCommand(plugin, config), config.getBoolean("kickall.enabled", true));
         registrar.register("tips", "Display server tips and tricks", new TipsCommand(plugin, config), config.getBoolean("tips.enabled", true));
@@ -93,6 +110,8 @@ public class EssentialsModule implements CeleryModule, Listener {
 
     @Override
     public void disable() {
+        HandlerList.unregisterAll(this);
+        if (spawnProtection != null) HandlerList.unregisterAll(spawnProtection);
         if (registrar != null) registrar.unregisterAll();
 
         for (BukkitTask task : tempbanTasks.values()) {
@@ -112,7 +131,7 @@ public class EssentialsModule implements CeleryModule, Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPlayerLogin(PlayerLoginEvent event) {
-        if (event.getResult() != PlayerLoginEvent.Result.KICK_BANNED) {
+        if (!config.getBoolean("tempban.enabled", true) || event.getResult() != PlayerLoginEvent.Result.KICK_BANNED) {
             return;
         }
         org.bukkit.BanEntry banEntry = Bukkit.getBanList(org.bukkit.BanList.Type.NAME).getBanEntry(event.getPlayer().getName());
@@ -125,12 +144,11 @@ public class EssentialsModule implements CeleryModule, Listener {
         }
         String timeStr = formatDuration(remaining);
         String reason = banEntry.getReason();
-        String message = "<red>You are temporarily banned.</red>\n";
-        if (reason != null && !reason.isBlank()) {
-            message += "<red>Reason:</red> <white>" + reason + "</white>\n";
-        }
-        message += "<red>Remaining time:</red> <yellow>" + timeStr + "</yellow>";
-        event.kickMessage(MiniMessage.miniMessage().deserialize(message));
+        if (reason == null || reason.isBlank()) reason = config.getString("tempban.message-reason", "Temporary ban");
+        event.kickMessage(MiniMessage.miniMessage().deserialize(
+                config.getString("messages.tempban-login", "<red>Temporarily banned: <reason> (<remaining>)"),
+                net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed("reason", reason),
+                net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed("remaining", timeStr)));
     }
 
     private String formatDuration(long millis) {

@@ -28,6 +28,7 @@ class NetherRoofModuleTest {
     @BeforeEach
     void setup() {
         when(nether.getEnvironment()).thenReturn(World.Environment.NETHER);
+        when(nether.getMaxHeight()).thenReturn(256);
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());
     }
 

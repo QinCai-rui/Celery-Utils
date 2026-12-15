@@ -20,19 +20,29 @@ import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.vehicle.VehicleMoveEvent;
 import org.bukkit.plugin.Plugin;
 import xyz.qincai.celeryutils.api.CeleryModule;
+import xyz.qincai.celeryutils.ModuleConfigs;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public final class NetherRoofModule implements CeleryModule, Listener {
-    private static final int ROOF = 128;
+    private final int roofY;
+    private final String bypass;
+    private final Set<String> worlds, unsafeFloors;
     private final Plugin plugin;
     private final Map<UUID, Location> lastSafe = new HashMap<>();
     private boolean enabled;
 
     public NetherRoofModule(Plugin plugin) {
         this.plugin = plugin;
+        var config = ModuleConfigs.read(plugin, getName());
+        roofY = config.getInt("roof-y", 128);
+        bypass = config.getString("bypass-permission", "");
+        worlds = Set.copyOf(config.getStringList("worlds"));
+        unsafeFloors = config.isList("unsafe-floors") ? Set.copyOf(config.getStringList("unsafe-floors"))
+                : Set.of("MAGMA_BLOCK", "CACTUS", "CAMPFIRE", "SOUL_CAMPFIRE");
     }
 
     @Override public String getName() { return "nether-roof"; }
@@ -53,14 +63,15 @@ public final class NetherRoofModule implements CeleryModule, Listener {
         lastSafe.clear();
     }
 
-    private static boolean roof(Location at) {
-        return at.getY() >= ROOF && at.getWorld().getEnvironment() == World.Environment.NETHER;
+    private boolean roof(Location at) {
+        return at.getY() >= roofY && at.getWorld().getEnvironment() == World.Environment.NETHER
+                && (worlds.isEmpty() || worlds.contains(at.getWorld().getName()));
     }
 
-    private static boolean safe(Location at) {
+    private boolean safe(Location at) {
         World world = at.getWorld();
         int x = at.getBlockX(), y = at.getBlockY(), z = at.getBlockZ();
-        if (y <= world.getMinHeight() || y >= ROOF || !world.isChunkLoaded(x >> 4, z >> 4)) {
+        if (y <= world.getMinHeight() || y >= roofY || !world.isChunkLoaded(x >> 4, z >> 4)) {
             return false;
         }
         if (!world.getBlockAt(x, y, z).isEmpty() || !world.getBlockAt(x, y + 1, z).isEmpty()) {
@@ -69,8 +80,7 @@ public final class NetherRoofModule implements CeleryModule, Listener {
         Block floor = world.getBlockAt(x, y - 1, z);
         if (floor.isEmpty()) return false;
         Material type = floor.getType();
-        return type != Material.MAGMA_BLOCK && type != Material.CACTUS
-                && type != Material.CAMPFIRE && type != Material.SOUL_CAMPFIRE
+        return !unsafeFloors.contains(type.name())
                 && floor.getCollisionShape().getBoundingBoxes().stream().anyMatch(box ->
                     box.getMinX() <= 0.2 && box.getMaxX() >= 0.8
                     && box.getMinZ() <= 0.2 && box.getMaxZ() >= 0.8 && box.getMaxY() == 1);
@@ -96,7 +106,7 @@ public final class NetherRoofModule implements CeleryModule, Listener {
         if (!at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) return null;
         // A player may have logged out on the roof before the module was enabled.
         Location below = at.toBlockLocation().add(0.5, 0, 0.5);
-        for (int y = ROOF - 1; y > at.getWorld().getMinHeight(); y--) {
+        for (int y = Math.min(roofY, at.getWorld().getMaxHeight() - 1) - 1; y > at.getWorld().getMinHeight(); y--) {
             below.setY(y);
             if (safe(below)) return below;
         }
@@ -107,6 +117,7 @@ public final class NetherRoofModule implements CeleryModule, Listener {
     public void onMove(PlayerMoveEvent event) {
         Location to = event.getTo();
         if (to == null || !roof(to)) return;
+        if (!bypass.isBlank() && event.getPlayer().hasPermission(bypass)) return;
         Location from = event.getFrom();
         if (roof(from)) {
             Location target = destination(event.getPlayer(), from);
@@ -142,6 +153,7 @@ public final class NetherRoofModule implements CeleryModule, Listener {
     }
 
     private void checkPosition(Player player) {
+        if (!bypass.isBlank() && player.hasPermission(bypass)) return;
         Location at = player.getLocation();
         if (!roof(at)) {
             remember(player, at);

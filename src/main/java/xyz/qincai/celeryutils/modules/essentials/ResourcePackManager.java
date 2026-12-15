@@ -37,6 +37,8 @@ public class ResourcePackManager implements Listener {
     }
 
     public void disable() {
+        org.bukkit.event.HandlerList.unregisterAll(this);
+        enabled = false;
         packs.clear();
     }
 

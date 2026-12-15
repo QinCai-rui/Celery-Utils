@@ -24,7 +24,7 @@ class DiscordSrvWhitelistTest {
     @TempDir Path dir;
     private final UUID id = UUID.randomUUID();
     private final OfflinePlayer player = mock(OfflinePlayer.class);
-    private final DiscordSrvWhitelist hook = new DiscordSrvWhitelist();
+    private final DiscordSrvWhitelist hook = new DiscordSrvWhitelist(new org.bukkit.configuration.MemoryConfiguration());
     private boolean listed;
     private final DatabaseManager db = new DatabaseManager(null) {
         @Override public Connection getConnection() throws SQLException {
@@ -75,7 +75,7 @@ class DiscordSrvWhitelistTest {
 
     @Test void restartBetweenLinkAndJoinStillRepairsName() throws Exception {
         hook.update(db, player, "11", true);
-        var restarted = new DiscordSrvWhitelist();
+        var restarted = new DiscordSrvWhitelist(new org.bukkit.configuration.MemoryConfiguration());
         restarted.load(db, Logger.getAnonymousLogger());
         var online = joiningPlayer();
         restarted.onJoin(online);

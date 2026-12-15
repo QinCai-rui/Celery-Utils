@@ -28,10 +28,11 @@ class AfkModuleTest {
     private final World world = mock(World.class);
     private long now = 100000;
     private AfkModule module;
+    @org.junit.jupiter.api.io.TempDir java.io.File directory;
     private final Plugin plugin = mock(Plugin.class);
 
     @BeforeEach void setup() {
-        when(plugin.getConfig()).thenReturn(new YamlConfiguration());
+        when(plugin.getDataFolder()).thenReturn(directory);
         when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());
         when(player.getWorld()).thenReturn(world);
@@ -130,8 +131,8 @@ class AfkModuleTest {
 
     private void configure(String yaml) throws Exception {
         var config = new YamlConfiguration();
-        config.loadFromString("modules:\n  afk:\n" + yaml.indent(4));
-        when(plugin.getConfig()).thenReturn(config);
+        config.loadFromString(yaml);
+        config.save(new java.io.File(directory, "modules/afk/config.yml"));
         module.reloadSettings(java.util.List.of(player));
     }
 

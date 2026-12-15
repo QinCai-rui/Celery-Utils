@@ -1,0 +1,11 @@
+config-version: 1
+# SQLITE or MYSQL
+type: SQLITE
+host: "localhost"
+port: 3306
+database: "celeryutils"
+username: "root"
+password: ""
+use-ssl: false
+pool-size: 10
+connection-timeout-millis: 30000

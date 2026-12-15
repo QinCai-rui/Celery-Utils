@@ -1,0 +1,9 @@
+config-version: 1
+# -1 uses each player's simulation distance. 0 requires the same chunk.
+range-chunks: -1
+portal-types: [NETHER, ENDER, END_GATEWAY]
+# Let entities and items return to world spawn even if the last player left the End.
+allow-end-exit: true
+# Empty list means all worlds.
+worlds: []
+exempt-entities: []

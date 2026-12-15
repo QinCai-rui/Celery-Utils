@@ -27,7 +27,7 @@ public class DatabaseManager {
     public boolean initialize(ConfigurationSection config) {
         if (config == null) {
             plugin.getLogger().warning("Database configuration section missing! Defaulting to SQLite.");
-            return setupSQLite();
+            return setupSQLite(30000);
         }
 
         String typeStr = config.getString("type", "SQLITE").toUpperCase();
@@ -39,13 +39,13 @@ public class DatabaseManager {
         }
 
         if (this.type == DatabaseType.SQLITE) {
-            return setupSQLite();
+            return setupSQLite(config.getLong("connection-timeout-millis", 30000));
         } else {
             return setupMySQL(config);
         }
     }
 
-    private boolean setupSQLite() {
+    private boolean setupSQLite(long timeout) {
         File dbFile = new File(plugin.getDataFolder(), "database.db");
         if (!dbFile.exists()) {
             try {
@@ -62,7 +62,7 @@ public class DatabaseManager {
         hikariConfig.setDriverClassName("org.sqlite.JDBC");
         hikariConfig.setPoolName("CeleryUtils-SQLite");
         hikariConfig.setMaximumPoolSize(1); // SQLite only supports 1 concurrent connection safely
-        hikariConfig.setConnectionTimeout(30000);
+        hikariConfig.setConnectionTimeout(Math.max(250, timeout));
 
         dataSource = new HikariDataSource(hikariConfig);
         return true;
@@ -80,7 +80,7 @@ public class DatabaseManager {
         hikariConfig.setPassword(config.getString("password", ""));
         hikariConfig.setPoolName("CeleryUtils-MySQL");
         hikariConfig.setMaximumPoolSize(config.getInt("pool-size", 10));
-        hikariConfig.setConnectionTimeout(30000);
+        hikariConfig.setConnectionTimeout(Math.max(250, config.getLong("connection-timeout-millis", 30000)));
 
         dataSource = new HikariDataSource(hikariConfig);
         return true;

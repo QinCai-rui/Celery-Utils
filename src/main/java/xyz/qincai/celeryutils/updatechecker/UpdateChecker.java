@@ -5,6 +5,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.configuration.ConfigurationSection;
+import xyz.qincai.celeryutils.ModuleConfigs;
 
 import java.io.File;
 import java.io.IOException;
@@ -37,10 +38,14 @@ public final class UpdateChecker {
         this.httpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build();
     }
 
+    private volatile ConfigurationSection settings;
+
     public void start() {
         stop();
-        ConfigurationSection cfg = plugin.getConfig().getConfigurationSection("update-checker");
-        if (cfg == null || !cfg.getBoolean("enabled", true)) {
+        var cfg = ModuleConfigs.read(plugin, "update-checker");
+        cfg.set("enabled", plugin.getConfig().getBoolean("update-checker.enabled", true));
+        settings = cfg;
+        if (!cfg.getBoolean("enabled", true)) {
             state = State.none();
             return;
         }
@@ -72,7 +77,7 @@ public final class UpdateChecker {
     }
 
     public void runCheckAsync() {
-        ConfigurationSection cfg = plugin.getConfig().getConfigurationSection("update-checker");
+        ConfigurationSection cfg = settings;
         if (cfg == null || !cfg.getBoolean("enabled", true)) {
             return;
         }
@@ -82,9 +87,7 @@ public final class UpdateChecker {
     public void runCheckAsync(
             java.util.function.Consumer<UpdateResult> callback
     ) {
-        ConfigurationSection cfg =
-                plugin.getConfig()
-                        .getConfigurationSection("update-checker");
+        ConfigurationSection cfg = settings;
 
         if (cfg == null || !cfg.getBoolean("enabled", true)) {
             return;
@@ -100,7 +103,7 @@ public final class UpdateChecker {
     }
 
     public void notifyIfUpdateAvailable(Player player) {
-        ConfigurationSection cfg = plugin.getConfig().getConfigurationSection("update-checker");
+        ConfigurationSection cfg = settings;
         if (cfg == null || !cfg.getBoolean("enabled", true) || !cfg.getBoolean("notify-on-join", true)) {
             return;
         }
@@ -144,7 +147,7 @@ public final class UpdateChecker {
     }
 
     private UpdateResult checkNow() {
-        ConfigurationSection cfg = plugin.getConfig().getConfigurationSection("update-checker");
+        ConfigurationSection cfg = settings;
         if (cfg == null) return UpdateResult.ERROR;
         
         String apiUrl = cfg.getString("api-url");

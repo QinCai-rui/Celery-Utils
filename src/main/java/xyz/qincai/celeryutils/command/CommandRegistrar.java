@@ -11,10 +11,13 @@ import java.util.List;
 public class CommandRegistrar {
 
     private final CeleryUtils plugin;
+    private final String noPermission;
     private final List<Command> registered = new ArrayList<>();
 
-    public CommandRegistrar(CeleryUtils plugin) {
+    public CommandRegistrar(CeleryUtils plugin, org.bukkit.configuration.ConfigurationSection config) {
         this.plugin = plugin;
+        noPermission = org.bukkit.ChatColor.translateAlternateColorCodes('&',
+                config.getString("messages.no-permission", "&cYou do not have permission to use this command."));
     }
 
     public void register(String name, String description, CeleryCommand executor, boolean enabled) {
@@ -25,7 +28,7 @@ public class CommandRegistrar {
                 public boolean execute(org.bukkit.command.CommandSender sender, String commandLabel, String[] args) {
                     String perm = executor.getPermission();
                     if (perm != null && !perm.isBlank() && !sender.hasPermission(perm)) {
-                        sender.sendMessage("§cYou do not have permission to use this command.");
+                        sender.sendMessage(noPermission);
                         return true;
                     }
                     return executor.onCommand(sender, this, commandLabel, args);
@@ -46,6 +49,7 @@ public class CommandRegistrar {
     public void unregisterAll() {
         CommandMap map = Bukkit.getCommandMap();
         for (Command cmd : registered) {
+            map.getKnownCommands().values().removeIf(value -> value == cmd);
             cmd.unregister(map);
         }
         registered.clear();

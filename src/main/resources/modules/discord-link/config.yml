@@ -2,7 +2,7 @@
 
 # NOTE: BUMP VERSION WHEN MAKING CHANGES TO THIS FILE
 # SERVER ADMIN: do not touch
-config-version: 2
+config-version: 3
 
 bot-token: "YOUR_DISCORD_BOT_TOKEN_HERE"
 # Replace with your guild/server ID
@@ -17,6 +17,7 @@ linking:
   channel-id: 0
   # Code lifetime in seconds.
   code-expiry-seconds: 600
+  cleanup-seconds: 30
   # Sync the Discord nickname immediately after a link is confirmed.
   sync-on-link: true
   # Sync the Discord nickname whenever the player joins the server.

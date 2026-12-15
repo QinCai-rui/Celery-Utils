@@ -1,0 +1,138 @@
+package xyz.qincai.celeryutils.modules.essentials;
+
+import org.bukkit.*;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.BlockState;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.event.block.*;
+import org.bukkit.event.world.SpawnChangeEvent;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.logging.Logger;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class SpawnProtectionTest {
+    private final World world = mock(World.class);
+    private final Player player = mock(Player.class);
+    private final YamlConfiguration config = new YamlConfiguration();
+    private SpawnProtection protection;
+
+    @BeforeEach void setup() {
+        when(world.getSpawnLocation()).thenReturn(new Location(world, -80, 65, -64));
+        config.set("existing-blocks", List.of("-69 34 -48 GRAVEL"));
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+    }
+
+    private Block block(int x, int y, int z, Material material) {
+        Block b = mock(Block.class);
+        when(b.getWorld()).thenReturn(world);
+        when(b.getX()).thenReturn(x);
+        when(b.getY()).thenReturn(y);
+        when(b.getZ()).thenReturn(z);
+        when(b.getType()).thenReturn(material);
+        return b;
+    }
+
+    private boolean protectedFromMining(Block b) {
+        var event = new BlockBreakEvent(b, player);
+        protection.mine(event);
+        return event.isCancelled();
+    }
+
+    @Test void oldWorldExceptionIsSpecificToPositionAndMaterial() {
+        var b = block(-69, 34, -48, Material.GRAVEL);
+        assertFalse(protectedFromMining(b));
+        when(b.getType()).thenReturn(Material.STONE);
+        var chunk = mock(Chunk.class);
+        when(b.getChunk()).thenReturn(chunk);
+        var data = mock(PersistentDataContainer.class);
+        when(chunk.getPersistentDataContainer()).thenReturn(data);
+        assertTrue(protectedFromMining(b));
+        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        assertFalse(protectedFromMining(b));
+    }
+
+    @Test void successfulPlacementSurvivesListenerReloadAndSameMaterialElsewhereIsProtected() {
+        var b = block(-96, -63, -80, Material.STONE);
+        var chunk = mock(Chunk.class);
+        var data = mock(PersistentDataContainer.class);
+        when(b.getChunk()).thenReturn(chunk);
+        when(chunk.getPersistentDataContainer()).thenReturn(data);
+        var entries = new java.util.HashMap<NamespacedKey, String>();
+        doAnswer(i -> entries.put(i.getArgument(0), i.getArgument(2)))
+                .when(data).set(any(), eq(PersistentDataType.STRING), anyString());
+        when(data.get(any(), eq(PersistentDataType.STRING))).thenAnswer(i -> entries.get(i.getArgument(0)));
+        doAnswer(i -> entries.remove(i.getArgument(0))).when(data).remove(any());
+        var place = mock(BlockPlaceEvent.class);
+        when(place.getPlayer()).thenReturn(player);
+        when(place.getBlockPlaced()).thenReturn(b);
+        when(place.canBuild()).thenReturn(true);
+        protection.place(place);
+        verify(place).setCancelled(true);
+        assertTrue(protectedFromMining(b));
+        // A permitted staff placement reaches the monitor handler.
+        protection.remember(place);
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        assertFalse(protectedFromMining(b));
+        when(b.getY()).thenReturn(-62);
+        assertTrue(protectedFromMining(b));
+        when(b.getY()).thenReturn(-63);
+        protection.forget(new BlockBreakEvent(b, player));
+        assertTrue(protectedFromMining(b));
+    }
+
+    @Test void protectsSecondPartOfMultiPlacement() {
+        var multi = mock(BlockMultiPlaceEvent.class);
+        var second = mock(BlockState.class);
+        when(second.getWorld()).thenReturn(world);
+        when(second.getX()).thenReturn(-64);
+        when(second.getZ()).thenReturn(-48);
+        var outside = block(-63, 70, -48, Material.RED_BED);
+        when(multi.getBlockPlaced()).thenReturn(outside);
+        when(multi.getReplacedBlockStates()).thenReturn(List.of(second));
+        when(multi.getPlayer()).thenReturn(player);
+        protection.place(multi);
+        verify(multi).setCancelled(true);
+    }
+
+    @Test void stopsPistonHeadsSideLoadsAndStickyPulls() {
+        var base = block(-63, 100, -64, Material.PISTON);
+        var head = new BlockPistonExtendEvent(base, List.of(), BlockFace.WEST);
+        protection.extend(head);
+        assertTrue(head.isCancelled());
+        var sideLoad = new BlockPistonExtendEvent(block(-61, 100, -64, Material.PISTON),
+                List.of(base), BlockFace.WEST);
+        protection.extend(sideLoad);
+        assertTrue(sideLoad.isCancelled());
+        var pull = new BlockPistonRetractEvent(block(-62, 100, -64, Material.STICKY_PISTON),
+                List.of(block(-64, 100, -64, Material.STONE)), BlockFace.EAST);
+        protection.retract(pull);
+        assertTrue(pull.isCancelled());
+    }
+
+    @Test void worldSpawnMovesAndEggCanBeMinedWithoutTeleporting() {
+        var egg = block(-80, 70, -64, Material.DRAGON_EGG);
+        assertFalse(protectedFromMining(egg));
+        var outside = block(-63, 90, -64, Material.WATER);
+        var teleport = new BlockFromToEvent(egg, outside);
+        protection.flow(teleport);
+        assertTrue(teleport.isCancelled());
+        var water = new BlockFromToEvent(outside, BlockFace.WEST);
+        protection.flow(water);
+        assertTrue(water.isCancelled());
+        when(world.getSpawnLocation()).thenReturn(new Location(world, 120, 64, 120));
+        protection.moved(new SpawnChangeEvent(world, new Location(world, -80, 65, -64)));
+        var after = new BlockFromToEvent(outside, BlockFace.WEST);
+        protection.flow(after);
+        assertFalse(after.isCancelled());
+        verify(outside, never()).getRelative(any(BlockFace.class));
+    }
+}

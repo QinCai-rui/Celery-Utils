@@ -1,79 +1,13 @@
-# CeleryUtils Configuration
-# Global settings and module enable flags
-
-# NOTE: BUMP VERSION WHEN MAKING CHANGES TO THIS FILE
-# SERVER ADMIN: do not touch
-config-version: 15
-
+# Only switches belong here. Edit modules/<name>/config.yml for settings.
 global:
   debug: false
 
-# Database configuration used across all supported modules
-database:
-  # SQLITE or MYSQL
-  type: SQLITE
-  host: "localhost"
-  port: 3306
-  database: "celeryutils"
-  username: "root"
-  password: ""
-  use-ssl: false
-  pool-size: 10
-
 update-checker:
   enabled: true
-  auto-download: true
-  notify-on-join: true
-  notify-permission: "celeryutils.update"
-  notify-ops-without-permission: true
-  interval-minutes: 60
-  api-url: "https://api.github.com/repos/QinCai-rui/Celery-Utils/releases/latest"
-  timeout-millis: 10000
-
 # Enable/disable modules here. Module-specific config files live under /modules/<module>/config.yml
 modules:
   afk:
     enabled: false
-    # Set either timeout to -1 to disable it. Cooldown only limits entry.
-    timeout-seconds: 30
-    kick-timeout-seconds: 600
-    manual-cooldown-seconds: 60
-    freeze-player: true
-    prevent-collisions: true
-    prevent-damage: true
-    prevent-mob-target: true
-    prevent-pickup: true
-    # Passive movement never wakes players, even with freezing off.
-    # Disabled interactions, attacks and inventory actions are cancelled while AFK.
-    wake-on:
-      movement-keys: true
-      camera-turn: true
-      chat: true
-      commands: true
-      interaction: true
-      attack: true
-      inventory: true
-    log-transitions: true
-    broadcast-enabled: false
-    title-enabled: true
-    tab-prefix-enabled: true
-    messages:
-      title: "You are now AFK"
-      subtitle: "Press a movement key or use /afk to return"
-      tab-prefix: "[AFK] "
-      kick: "You were kicked for being AFK too long!"
-      cooldown: "Wait {seconds}s before entering AFK again."
-      blocked: "Leave AFK with /afk first."
-      enter: "{player} is now AFK."
-      leave: "{player} is no longer AFK."
-    # Command names without a slash. Use [] to allow all commands.
-    blocked-commands:
-      - spawn
-      - home
-      - tpa
-      - tpahere
-      - warp
-      - shop
   # Run the link and unlink console hooks described in the README.
   discordsrv-whitelist:
     enabled: false

@@ -1,4 +1,5 @@
-config-version: 1
+config-version: 2
+history-save-ticks: 200
 # Do not run these alongside the Vanilla Refresh data pack.
 # The first start imports its scoreboard and advancement history into players.json.
 homing-xp: true

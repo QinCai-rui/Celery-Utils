@@ -1,0 +1,8 @@
+config-version: 1
+auto-download: true
+notify-on-join: true
+notify-permission: "celeryutils.update"
+notify-ops-without-permission: true
+interval-minutes: 60
+api-url: "https://api.github.com/repos/QinCai-rui/Celery-Utils/releases/latest"
+timeout-millis: 10000

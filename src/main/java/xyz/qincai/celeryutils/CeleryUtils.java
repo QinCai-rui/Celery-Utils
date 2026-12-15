@@ -1,9 +1,5 @@
 package xyz.qincai.celeryutils;
 
-import org.bukkit.Bukkit;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.FileConfiguration;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -29,26 +25,13 @@ import xyz.qincai.celeryutils.updatechecker.UpdateChecker;
 import xyz.qincai.celeryutils.database.DatabaseManager;
 import xyz.qincai.celeryutils.logging.NamespaceLogCleaner;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Supplier;
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
-import java.text.SimpleDateFormat;
-import java.util.Date;
 import java.util.logging.Level;
 
 /**
@@ -73,25 +56,10 @@ public class CeleryUtils extends JavaPlugin implements Listener {
         getLogger().info("CeleryUtils v" + getDescription().getVersion());
         getLogger().info("========================================");
 
-        saveDefaultConfig();
-        if (!getDataFolder().exists()) {
-            getDataFolder().mkdirs();
-        }
-
-        upgradeConfig("config.yml", new File(getDataFolder(), "config.yml"), "main config");
-        reloadConfig();
-        upgradeConfig("modules/discord-link/config.yml", new File(getDataFolder(), "modules/discord-link/config.yml"), "Discord Link module config");
-        upgradeConfig("modules/discord-whitelist-channel/config.yml", new File(getDataFolder(), "modules/discord-whitelist-channel/config.yml"), "Discord Whitelist Channel module config");
-        upgradeConfig("modules/economy-permissions/config.yml", new File(getDataFolder(), "modules/economy-permissions/config.yml"), "Economy Permissions module config");
-        upgradeConfig("modules/death-penalty/config.yml", new File(getDataFolder(), "modules/death-penalty/config.yml"), "Death Penalty module config");
-        upgradeConfig("modules/pvp-module/config.yml", new File(getDataFolder(), "modules/pvp-module/config.yml"), "PvP module config");
-        upgradeConfig("modules/totemenhancements/config.yml", new File(getDataFolder(), "modules/totemenhancements/config.yml"), "TotemEnhancements module config");
-        upgradeConfig("modules/essentials/config.yml", new File(getDataFolder(), "modules/essentials/config.yml"), "Utility Tools module config");
-        saveResourceIfAbsent("modules/essentials/motds.yml");
-        saveResourceIfAbsent("modules/essentials/tips.yml");
+        prepareConfigs();
 
         databaseManager = new DatabaseManager(this);
-        databaseManager.initialize(getConfig().getConfigurationSection("database"));
+        databaseManager.initialize(ModuleConfigs.read(this, "database"));
 
         loadDiscordSrvWhitelist();
 
@@ -104,258 +72,14 @@ public class CeleryUtils extends JavaPlugin implements Listener {
         getLogger().info("CeleryUtils enabled successfully!");
     }
 
-    private void upgradeConfig(String resourcePath, File targetFile, String label) {
-        try {
-            File legacyTarget = null;
-            if ("modules/totemenhancements/config.yml".equals(resourcePath)) {
-                File legacyNew = new File(getDataFolder(), "modules/inventory-totems/config.yml");
-                File legacyOld = new File(getDataFolder(), "modules/inventory-totem/config.yml");
-                if (legacyNew.exists()) {
-                    legacyTarget = legacyNew;
-                } else if (legacyOld.exists()) {
-                    legacyTarget = legacyOld;
-                }
-            } else if ("modules/discord-link/config.yml".equals(resourcePath)) {
-                legacyTarget = new File(getDataFolder(), "modules/discord-sync/config.yml");
-            }
-
-            if (!targetFile.exists() && legacyTarget != null && legacyTarget.exists()) {
-                File parent = targetFile.getParentFile();
-                if (parent != null && !parent.exists()) {
-                    parent.mkdirs();
-                }
-
-                Files.copy(legacyTarget.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-
-            if (!targetFile.exists()) {
-                saveResource(resourcePath, false);
-                return;
-            }
-
-            InputStream resourceStream = getResource(resourcePath);
-            if (resourceStream == null) {
-                getLogger().warning("Missing bundled resource for " + resourcePath);
-                return;
-            }
-
-            FileConfiguration defaultConfig;
-            try (InputStream in = resourceStream) {
-                defaultConfig = YamlConfiguration.loadConfiguration(new java.io.InputStreamReader(in));
-            }
-
-            FileConfiguration currentConfig = YamlConfiguration.loadConfiguration(targetFile);
-            int currentVersion = currentConfig.getInt("config-version", 0);
-            int defaultVersion = defaultConfig.getInt("config-version", currentVersion);
-
-            if (currentVersion >= defaultVersion) {
-                return;
-            }
-
-            backupConfig(targetFile, label, (double) currentVersion, (double) defaultVersion);
-            if (resourcePath.equals("config.yml") && currentConfig.contains("modules.totemenhancements.enabled")
-                    && !currentConfig.contains("modules.vanilla-tweaks.totems")) {
-                currentConfig.set("modules.vanilla-tweaks.totems", currentConfig.getBoolean("modules.totemenhancements.enabled"));
-            }
-            mergeMissingValues(currentConfig, defaultConfig, "");
-            currentConfig.set("config-version", defaultVersion);
-            saveYamlWithComments(targetFile, resourcePath, currentConfig);
-            getLogger().info("Upgraded " + label + " from v" + currentVersion + " to v" + defaultVersion);
-        } catch (Exception e) {
-            getLogger().log(Level.WARNING, "Failed to upgrade " + label, e);
+    private void prepareConfigs() {
+        new ModuleConfigs(getDataFolder().toPath()).prepare();
+        reloadConfig();
+        getLogger().setLevel(getConfig().getBoolean("global.debug") ? Level.FINE : null);
+        for (String file : List.of("motds.yml", "tips.yml", "packs.yml")) {
+            String path = "modules/essentials/" + file;
+            if (!new File(getDataFolder(), path).exists()) saveResource(path, false);
         }
-    }
-
-    private void backupConfig(File targetFile, String label, double currentVersion, double newVersion) throws IOException {
-        File backupDir = new File(getDataFolder(), "backups");
-        if (!backupDir.exists() && !backupDir.mkdirs()) {
-            throw new IOException("Unable to create backup directory: " + backupDir);
-        }
-
-        String timestamp = new SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date());
-        String safeLabel = label.toLowerCase().replaceAll("[^a-z0-9]+", "-");
-        File backupFile = new File(backupDir, safeLabel + "-v" + currentVersion + "-to-v" + newVersion + "-" + timestamp + ".yml");
-        Files.copy(targetFile.toPath(), backupFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-    }
-
-    private void mergeMissingValues(FileConfiguration target, FileConfiguration defaults, String pathPrefix) {
-        for (String key : defaults.getKeys(false)) {
-            String path = pathPrefix.isEmpty() ? key : pathPrefix + "." + key;
-            if (defaults.isConfigurationSection(key)) {
-                ConfigurationSection defaultSection = defaults.getConfigurationSection(key);
-                if (defaultSection == null) {
-                    continue;
-                }
-
-                if (!target.isConfigurationSection(key)) {
-                    target.createSection(key);
-                }
-
-                ConfigurationSection targetSection = target.getConfigurationSection(key);
-                if (targetSection != null) {
-                    mergeMissingValues(targetSection, defaultSection);
-                }
-                continue;
-            }
-
-            if (!target.contains(path)) {
-                target.set(path, defaults.get(key));
-            }
-        }
-    }
-
-    private void mergeMissingValues(ConfigurationSection target, ConfigurationSection defaults) {
-        for (String key : defaults.getKeys(false)) {
-            if (defaults.isConfigurationSection(key)) {
-                ConfigurationSection defaultSection = defaults.getConfigurationSection(key);
-                if (defaultSection == null) {
-                    continue;
-                }
-
-                if (!target.isConfigurationSection(key)) {
-                    target.createSection(key);
-                }
-
-                ConfigurationSection targetSection = target.getConfigurationSection(key);
-                if (targetSection != null) {
-                    mergeMissingValues(targetSection, defaultSection);
-                }
-            } else if (!target.contains(key)) {
-                target.set(key, defaults.get(key));
-            }
-        }
-    }
-
-    private void saveResourceIfAbsent(String resourcePath) {
-        File target = new File(getDataFolder(), resourcePath);
-        if (!target.exists()) {
-            saveResource(resourcePath, false);
-        }
-    }
-
-    private void saveYamlWithComments(File targetFile, String resourcePath, FileConfiguration mergedConfig) throws IOException {
-        List<String> templateLines;
-        try (InputStream in = getResource(resourcePath);
-             BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-            templateLines = r.lines().toList();
-        }
-
-        List<String> output = new ArrayList<>();
-        Deque<String> pathStack = new ArrayDeque<>();
-        Set<String> seenPaths = new HashSet<>();
-        String skipListPath = null;
-
-        for (String line : templateLines) {
-            if (skipListPath != null) {
-                String trimmed = line.trim();
-                if (trimmed.startsWith("- ") || trimmed.isEmpty() || trimmed.startsWith("#")) {
-                    continue;
-                }
-                int indent = 0;
-                while (indent < line.length() && line.charAt(indent) == ' ') indent++;
-                int depth = indent / 2;
-                int listDepth = skipListPath.split("\\.").length;
-                if (depth <= listDepth) {
-                    skipListPath = null;
-                } else {
-                    continue;
-                }
-            }
-
-            if (line.isBlank() || line.trim().startsWith("#")) {
-                output.add(line);
-                continue;
-            }
-
-            int indent = 0;
-            while (indent < line.length() && line.charAt(indent) == ' ') indent++;
-            int depth = indent / 2;
-
-            while (pathStack.size() > depth) {
-                pathStack.removeLast();
-            }
-
-            String trimmed = line.trim();
-            int colonIdx = trimmed.indexOf(':');
-            if (colonIdx == -1) {
-                output.add(line);
-                continue;
-            }
-
-            String key = trimmed.substring(0, colonIdx);
-            pathStack.addLast(key);
-            String fullPath = String.join(".", pathStack);
-
-            String valueStr = trimmed.substring(colonIdx + 1).trim();
-
-            if (valueStr.isEmpty() && mergedConfig.contains(fullPath) && mergedConfig.isList(fullPath)) {
-                output.add(repeat(" ", indent) + key + ":");
-                for (Object item : mergedConfig.getList(fullPath)) {
-                    output.add(repeat(" ", indent + 2) + "- " + yamlScalar(item));
-                }
-                seenPaths.add(fullPath);
-                skipListPath = fullPath;
-                continue;
-            }
-
-            if (!valueStr.isEmpty() && mergedConfig.contains(fullPath) && !mergedConfig.isConfigurationSection(fullPath)) {
-                output.add(repeat(" ", indent) + key + ": " + yamlScalar(mergedConfig.get(fullPath)));
-            } else {
-                output.add(line);
-            }
-            seenPaths.add(fullPath);
-        }
-
-        for (String fullPath : mergedConfig.getKeys(true)) {
-            if (seenPaths.contains(fullPath) || mergedConfig.isConfigurationSection(fullPath)) {
-                continue;
-            }
-            int lastDot = fullPath.lastIndexOf('.');
-            String parentPath = lastDot == -1 ? "" : fullPath.substring(0, lastDot);
-            String shortKey = lastDot == -1 ? fullPath : fullPath.substring(lastDot + 1);
-            int depth = parentPath.isEmpty() ? 0 : parentPath.split("\\.").length;
-
-            if (!parentPath.isEmpty() && !seenPaths.contains(parentPath)) {
-                StringBuilder pp = new StringBuilder();
-                for (String seg : parentPath.split("\\.")) {
-                    String pFull = pp.isEmpty() ? seg : pp + "." + seg;
-                    if (!seenPaths.contains(pFull)) {
-                        output.add(repeat(" ", pp.length() == 0 ? 0 : (pp.toString().split("\\.").length * 2)) + seg + ":");
-                        seenPaths.add(pFull);
-                    }
-                    pp = pp.isEmpty() ? new StringBuilder(seg) : pp.append(".").append(seg);
-                }
-            }
-
-            output.add(repeat(" ", depth * 2) + shortKey + ": " + yamlScalar(mergedConfig.get(fullPath)));
-        }
-
-        Files.writeString(targetFile.toPath(), String.join("\n", output) + "\n", StandardCharsets.UTF_8);
-    }
-
-    private String yamlScalar(Object value) {
-        if (value == null) return "";
-        if (value instanceof Boolean || value instanceof Number) return value.toString();
-        String s = value.toString();
-        if (s.isEmpty()) return "''";
-        if (s.contains("\n") || s.contains("\r") || s.contains("\t")) {
-            return "\"" + s
-                    .replace("\\", "\\\\")
-                    .replace("\"", "\\\"")
-                    .replace("\n", "\\n")
-                    .replace("\r", "\\r")
-                    .replace("\t", "\\t") + "\"";
-        }
-        if (s.matches(".*[#:\\[\\]{},&*?|\\-<>=!%@`].*") || s.matches("^[\\s'\"].*") || s.matches(".*[\\s'\"]$")) {
-            return "'" + s.replace("'", "''") + "'";
-        }
-        return s;
-    }
-
-    private String repeat(String s, int count) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < count; i++) sb.append(s);
-        return sb.toString();
     }
 
     @Override
@@ -464,8 +188,6 @@ public class CeleryUtils extends JavaPlugin implements Listener {
     }
 
     private void loadVanillaTweaks() {
-        String path = "modules/vanilla-tweaks/config.yml";
-        upgradeConfig(path, new File(getDataFolder(), path), "Vanilla Tweaks module config");
         boolean enabled = getConfig().getBoolean("modules.vanilla-tweaks.enabled");
         boolean totems = getConfig().getBoolean("modules.vanilla-tweaks.totems");
         reloadModule("vanilla-tweaks", enabled || totems, () -> new VanillaTweaksModule(this, enabled, totems));
@@ -484,7 +206,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             discordSrvWhitelist = null;
             return;
         }
-        var hook = new DiscordSrvWhitelist();
+        var hook = new DiscordSrvWhitelist(ModuleConfigs.read(this, "discordsrv-whitelist"));
         hook.load(databaseManager, getLogger());
         discordSrvWhitelist = hook;
     }
@@ -679,24 +401,8 @@ public class CeleryUtils extends JavaPlugin implements Listener {
 
     private void reloadConfigsAndModules(CommandSender sender) {
         try {
-            // Reload main config from disk before deciding module state
-            reloadConfig();
-
-            // Ensure module configs are present/merged with defaults
-            upgradeConfig("config.yml", new File(getDataFolder(), "config.yml"), "main config");
-            upgradeConfig("modules/discord-link/config.yml", new File(getDataFolder(), "modules/discord-link/config.yml"), "Discord Link module config");
-            upgradeConfig("modules/discord-whitelist-channel/config.yml", new File(getDataFolder(), "modules/discord-whitelist-channel/config.yml"), "Discord Whitelist Channel module config");
-            upgradeConfig("modules/economy-permissions/config.yml", new File(getDataFolder(), "modules/economy-permissions/config.yml"), "Economy Permissions module config");
-            upgradeConfig("modules/death-penalty/config.yml", new File(getDataFolder(), "modules/death-penalty/config.yml"), "Death Penalty module config");
-            upgradeConfig("modules/pvp-module/config.yml", new File(getDataFolder(), "modules/pvp-module/config.yml"), "PvP module config");
-            upgradeConfig("modules/totemenhancements/config.yml", new File(getDataFolder(), "modules/totemenhancements/config.yml"), "TotemEnhancements module config");
-            upgradeConfig("modules/essentials/config.yml", new File(getDataFolder(), "modules/essentials/config.yml"), "Utility Tools module config");
-            saveResourceIfAbsent("modules/essentials/motds.yml");
-            saveResourceIfAbsent("modules/essentials/tips.yml");
-
-            // Reload plugin config again after upgrade so the latest values are loaded.
-            reloadConfig();
-
+            prepareConfigs();
+            updateChecker.reload();
             loadDiscordSrvWhitelist();
 
             // Determine desired enabled state from config
@@ -818,7 +524,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
                 sender.sendMessage("§fDiscord Whitelist Channel §7- §7Auto-whitelist players from names posted in a Discord channel.");
                 sender.sendMessage("§fEconomy Permissions §7- §7Sell permission rules via economy and configurable buyable permissions.");
                 sender.sendMessage("§fDeath Penalty §7- §7Apply XP and/or money penalties when players die with keepInventory enabled.");
-                sender.sendMessage("§fNether Roof §7- §7Block access above Y=127 and return players to safety.");
+                sender.sendMessage("§fNether Roof §7- §7Block access to the Nether roof and return players to safety.");
                 sender.sendMessage("§fPvP Module §7- §7Enable toggleable PvP mode with saved gear loadouts via /pvp.");
                 sender.sendMessage("§fVanilla Tweaks §7- §7Gameplay, discoveries, member history and optional totem enhancements.");
                 sender.sendMessage("§fUtility Tools §7- §7Includes /killall with cleanup controls and other utilities.");

@@ -1,0 +1,88 @@
+package xyz.qincai.celeryutils;
+
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ModuleConfigsTest {
+    @TempDir Path dir;
+
+    private YamlConfiguration read(String file) throws Exception {
+        var config = new YamlConfiguration();
+        config.load(dir.resolve(file).toFile());
+        return config;
+    }
+
+    @Test void migratesOnceAndKeepsTypedSettings() throws Exception {
+        String original = """
+                config-version: 15
+                database:
+                  type: MYSQL
+                  password: '001: #secret'
+                update-checker:
+                  enabled: false
+                  auto-download: false
+                modules:
+                  totemenhancements:
+                    enabled: true
+                  afk:
+                    enabled: true
+                    timeout-seconds: 81
+                    blocked-commands: []
+                    wake-on:
+                      camera-turn: false
+                """;
+        Files.writeString(dir.resolve("config.yml"), original);
+        var configs = new ModuleConfigs(dir);
+        configs.prepare();
+        var root = read("config.yml");
+        for (var key : root.getKeys(true)) assertTrue(root.isConfigurationSection(key) || root.isBoolean(key), key);
+        assertTrue(root.getBoolean("modules.afk.enabled"));
+        assertTrue(root.getBoolean("modules.vanilla-tweaks.totems"));
+        assertFalse(root.getBoolean("update-checker.enabled", true));
+        assertFalse(read("modules/update-checker/config.yml").getBoolean("auto-download", true));
+        assertEquals("001: #secret", read("modules/database/config.yml").getString("password"));
+        var afk = read("modules/afk/config.yml");
+        assertEquals(81, afk.getInt("timeout-seconds"));
+        assertEquals(List.of(), afk.get("blocked-commands"));
+        assertFalse(afk.getBoolean("wake-on.camera-turn", true));
+        afk.set("timeout-seconds", 12);
+        afk.save(dir.resolve("modules/afk/config.yml").toFile());
+        configs.prepare();
+        assertEquals(12, read("modules/afk/config.yml").getInt("timeout-seconds"));
+        try (var backups = Files.list(dir.resolve("backups"))) {
+            var files = backups.toList();
+            assertEquals(1, files.size());
+            assertEquals(original, Files.readString(files.getFirst()));
+        }
+    }
+
+    @Test void invalidModuleDoesNotDestroyOldRoot() throws Exception {
+        String original = "database:\n  type: MYSQL\n";
+        Files.writeString(dir.resolve("config.yml"), original);
+        Files.createDirectories(dir.resolve("modules/database"));
+        Files.writeString(dir.resolve("modules/database/config.yml"), "broken: [");
+        assertThrows(IllegalStateException.class, () -> new ModuleConfigs(dir).prepare());
+        assertEquals(original, Files.readString(dir.resolve("config.yml")));
+    }
+
+    @Test void upgradeKeepsOnlyConfiguredPermissionRulesAndExistingLinks() throws Exception {
+        Files.createDirectories(dir.resolve("modules/economy-permissions"));
+        Files.writeString(dir.resolve("modules/economy-permissions/config.yml"),
+                "config-version: 2\nrules:\n  custom:\n    permission: my.custom.node\n");
+        Files.createDirectories(dir.resolve("modules/discord-link"));
+        Files.writeString(dir.resolve("modules/discord-link/config.yml"),
+                "config-version: 2\nlinks:\n  '123456789012345678': player1\n");
+        new ModuleConfigs(dir).prepare();
+        var economy = read("modules/economy-permissions/config.yml");
+        assertEquals(java.util.Set.of("custom"), economy.getConfigurationSection("rules").getKeys(false));
+        assertEquals("my.custom.node", economy.getString("rules.custom.permission"));
+        assertEquals("player1", read("modules/discord-link/config.yml").getString("links.123456789012345678"));
+    }
+}

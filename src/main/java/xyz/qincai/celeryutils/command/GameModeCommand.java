@@ -5,14 +5,22 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
-import xyz.qincai.celeryutils.CeleryUtils;
+import org.bukkit.ChatColor;
 
 import java.util.List;
 import java.util.Locale;
 
 public class GameModeCommand implements CeleryCommand {
 
-    public GameModeCommand(CeleryUtils plugin, FileConfiguration config) {}
+    private final FileConfiguration config;
+
+    public GameModeCommand(FileConfiguration config) {
+        this.config = config;
+    }
+
+    private String message(String key, String fallback) {
+        return ChatColor.translateAlternateColorCodes('&', config.getString("messages.gm-" + key, fallback));
+    }
 
     @Override
     public String getName() { return "gm"; }
@@ -21,16 +29,16 @@ public class GameModeCommand implements CeleryCommand {
     public String getDescription() { return "Quick gamemode switch"; }
 
     @Override
-    public String getPermission() { return "celeryutils.gamemode"; }
+    public String getPermission() { return config.getString("gm.command-permission", "celeryutils.gamemode"); }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage("§cOnly players can use /gm.");
+            sender.sendMessage(message("players-only", "&cOnly players can use /gm."));
             return true;
         }
         if (args.length < 1) {
-            player.sendMessage("§cUsage: /gm <0|1|2|3|survival|creative|adventure|spectator>");
+            player.sendMessage(message("usage", "&cUsage: /gm <0|1|2|3|survival|creative|adventure|spectator>"));
             return true;
         }
         String arg = args[0].toLowerCase(Locale.ROOT);
@@ -42,11 +50,11 @@ public class GameModeCommand implements CeleryCommand {
             default -> null;
         };
         if (mode == null) {
-            player.sendMessage("§cUnknown gamemode: §f" + args[0]);
+            player.sendMessage(message("unknown", "&cUnknown gamemode: &f%mode%").replace("%mode%", args[0]));
             return true;
         }
         player.setGameMode(mode);
-        player.sendMessage("§aGamemode set to §f" + mode.name().toLowerCase(Locale.ROOT));
+        player.sendMessage(message("success", "&aGamemode set to &f%mode%").replace("%mode%", mode.name().toLowerCase(Locale.ROOT)));
         return true;
     }
 

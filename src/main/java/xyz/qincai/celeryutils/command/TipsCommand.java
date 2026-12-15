@@ -79,12 +79,12 @@ public class TipsCommand implements CeleryCommand {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage("§cOnly players can use /tips.");
+            sender.sendMessage(parse(config.getString("messages.tips-players-only", "<red>Only players can use /tips.")));
             return true;
         }
 
         if (tipsList.isEmpty()) {
-            player.sendMessage("§cNo tips are available.");
+            player.sendMessage(parse(config.getString("messages.tips-empty", "<red>No tips are available.")));
             return true;
         }
 
@@ -94,7 +94,8 @@ public class TipsCommand implements CeleryCommand {
                 page = Integer.parseInt(args[0]);
                 if (page < 1) page = 1;
             } catch (NumberFormatException e) {
-                player.sendMessage("§cInvalid page number: §f" + args[0]);
+                player.sendMessage(parse(config.getString("messages.tips-invalid", "<red>Invalid page number: "))
+                        .append(Component.text(args[0], NamedTextColor.WHITE)));
                 return true;
             }
         }
@@ -110,7 +111,8 @@ public class TipsCommand implements CeleryCommand {
         int from = (page - 1) * perPage;
         int to = Math.min(from + perPage, tipsList.size());
 
-        Component separator = Component.text("─".repeat(Math.min(45, 45))).color(NamedTextColor.DARK_GRAY);
+        Component separator = Component.text("─".repeat(Math.clamp(config.getInt("tips.separator-width", 45), 0, 200)))
+                .color(NamedTextColor.DARK_GRAY);
 
         player.sendMessage(tipsTitle);
         player.sendMessage(separator);
@@ -123,21 +125,19 @@ public class TipsCommand implements CeleryCommand {
 
         player.sendMessage(separator);
 
-        Component prev = page > 1
-                ? Component.text("  « Previous  ").color(NamedTextColor.GOLD)
-                        .clickEvent(ClickEvent.runCommand("/tips " + (page - 1)))
-                        .hoverEvent(HoverEvent.showText(Component.text("Go to page " + (page - 1))))
-                : Component.text("  « Previous  ").color(NamedTextColor.DARK_GRAY);
-
-        Component pageIndicator = Component.text("Page " + page + "/" + totalPages).color(NamedTextColor.WHITE);
-
-        Component next = page < totalPages
-                ? Component.text("  Next »  ").color(NamedTextColor.GOLD)
-                        .clickEvent(ClickEvent.runCommand("/tips " + (page + 1)))
-                        .hoverEvent(HoverEvent.showText(Component.text("Go to page " + (page + 1))))
-                : Component.text("  Next »  ").color(NamedTextColor.DARK_GRAY);
+        Component prev = navigation(config.getString("tips.previous", "  « Previous  "), page - 1, page > 1);
+        Component pageIndicator = Component.text(config.getString("tips.page", "Page {page}/{total}")
+                .replace("{page}", Integer.toString(page)).replace("{total}", Integer.toString(totalPages)), NamedTextColor.WHITE);
+        Component next = navigation(config.getString("tips.next", "  Next »  "), page + 1, page < totalPages);
 
         player.sendMessage(Component.join(JoinConfiguration.noSeparators(), prev, pageIndicator, next));
+    }
+
+    private Component navigation(String label, int target, boolean available) {
+        if (!available) return Component.text(label, NamedTextColor.DARK_GRAY);
+        String hover = config.getString("tips.hover", "Go to page {page}").replace("{page}", Integer.toString(target));
+        return Component.text(label, NamedTextColor.GOLD).clickEvent(ClickEvent.runCommand("/tips " + target))
+                .hoverEvent(HoverEvent.showText(Component.text(hover)));
     }
 
     @Override

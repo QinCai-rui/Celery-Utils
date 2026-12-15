@@ -1,0 +1,6 @@
+config-version: 1
+# First forbidden Y in Nether worlds. Empty list means all Nether worlds.
+roof-y: 128
+worlds: []
+bypass-permission: ""
+unsafe-floors: [MAGMA_BLOCK, CACTUS, CAMPFIRE, SOUL_CAMPFIRE]

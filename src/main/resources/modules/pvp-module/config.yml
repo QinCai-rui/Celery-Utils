@@ -2,9 +2,11 @@
 
 # NOTE: BUMP VERSION WHEN MAKING CHANGES TO THIS FILE
 # SERVER ADMIN: do not touch
-config-version: 2
+config-version: 3
 
 options:
+  command-permission: celeryutils.pvp
+  combat-lock-seconds: 15
   # The size of the PvP Gear GUI (multiples of 9, max 54)
   gui-size: 54
   gui-title: "&c&lPvP Loadout"
@@ -26,6 +28,10 @@ options:
   death-mechanic: "KEEP_EVERYTHING" 
 
 messages:
+  players-only: "&cOnly players can use this command."
+  dead: "&cYou cannot do this while dead."
+  usage: "&cUsage: /pvp <gear|toggle>"
+  gear-locked: "&cYou cannot edit your gear while PvP is active!"
   toggled-on: "&aYou have entered PvP mode. Your normal inventory is stored securely."
   toggled-off: "&cYou have exited PvP mode. Your normal inventory has been returned."
   cannot-toggle-in-combat: "&cYou cannot toggle PvP mode while in combat!"

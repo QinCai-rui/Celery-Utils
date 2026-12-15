@@ -11,6 +11,8 @@ mvn -B -ntp package
 
 Place the JAR from `target/` (or [releases](https://github.com/QinCai-rui/Celery-Utils/releases/latest)) into your server's `plugins/` folder. Start the server once to generate config files, then configure `plugins/CeleryUtils/config.yml` and individual `modules/*/config.yml` files. Run `/celeryutils reload` to apply changes while the server is running.
 
+The root file contains only switches. On upgrade, CeleryUtils backs up changed files under `backups/` and moves AFK, database, and updater settings into their module folders. Restart to change database connections.
+
 ## Modules
 
 | Module               | Description                           | Deps      |
@@ -21,10 +23,22 @@ Place the JAR from `target/` (or [releases](https://github.com/QinCai-rui/Celery
 | **Death Penalty**    | XP/money penalty on death             | Vault(*)  |
 | **PvP Module**       | Toggleable PvP with gear loadouts     | DB        |
 | **Vanilla Tweaks** | XP, discoveries, displays, player history and optional totems | — |
-| **Essentials**       | /killall, /gm, /tempban, MOTD         | —         |
+| **Essentials**       | World spawn protection, /killall, /gm, /tempban, MOTD | — |
 | **AFK**              | Manual and automatic AFK protection   | —         |
 | **Nether Roof**      | Block Nether roof access at Y=128     | —         |
 | **Chunk Loader Guard** | Stop unattended portal loops       | —         |
+
+### Protect world spawn
+
+1. Enable `modules.essentials.enabled` in the root config. In [Essentials settings](src/main/resources/modules/essentials/config.yml), set `spawn-protection.enabled: true`.
+2. Set `spawn-protection=0` in `server.properties` and restart. Vanilla can reject mining before CeleryUtils sees the break. CeleryUtils never edits that file.
+3. Check spawn as a non-operator. The default radius of 16 covers a 33×33 square at every height. The square follows the world's spawn, not beds or a separate `/spawn` warp.
+
+Enable protection before players build. Minecraft saves block states without placement history. CeleryUtils protects existing blocks and records successful placements inside the square in each chunk. Operators can place blocks by default. Anyone can mine those blocks. To restrict operators too, clear `bypass-permission`.
+
+For an existing world, compare a copy with untouched terrain. Add verified exceptions under `spawn-protection.existing-blocks`, one string per block, such as `"-12 63 7 COBBLESTONE"`. The coordinates and material must both match. A different seed, generator, decoration order, or natural growth can produce differences unrelated to players. Review the list after moving spawn or editing the world offline.
+
+Falling blocks normally drop as items instead of settling. The dragon egg stays still when mined. To allow public facilities, add their materials to `usable-blocks`. Protection does not restore missing terrain, prevent a wall outside the boundary, or stop commands and plugins that edit blocks without firing events. Check that players can walk out before opening an existing spawn.
 
 ### Switch from Vanilla Refresh to Vanilla Tweaks
 
@@ -61,7 +75,7 @@ without input do not. Turn the camera, use inventory controls, press a movement
 key, interact, chat or use `/afk` to return. Older clients without movement
 input reporting can use `/afk`. Changes are logged without public broadcasts.
 
-Edit `modules.afk` in `plugins/CeleryUtils/config.yml` and run `/cu reload`.
+Edit `plugins/CeleryUtils/modules/afk/config.yml` and run `/cu reload`.
 Reloading settings preserves current AFK sessions and their start times.
 Disabling the entire module ends protection.
 
@@ -82,7 +96,7 @@ Disabling the entire module ends protection.
 Enable `modules.chunk-loader-guard.enabled` in `plugins/CeleryUtils/config.yml` and run `/cu reload`.
 Items, mobs, minecarts and other non-player entities can enter Nether portals, End portals
 and End gateways only when a player is within simulation distance of the entrance in that world.
-This stops unattended portal loops once existing tickets expire. Players can always travel.
+The End exit portal is exempt by default so items can return to world spawn. Set `allow-end-exit: false` in `modules/chunk-loader-guard/config.yml` to guard it too. Players can always travel.
 Custom portals, plugin tickets and administrator force-loads are unaffected.
 
 To also stop ender pearls from loading chunks, set `misc.legacy-ender-pearl-behavior` to
@@ -151,7 +165,7 @@ movement across the roof is blocked. Keep server-side ceiling protection as a fa
 
 ## Database
 
-Supports **SQLite** (default) and **MySQL**. Configured via `config.yml`.
+Supports **SQLite** (default) and **MySQL**. Configure connections in `modules/database/config.yml`.
 
 | Table                 | Module             |
 |-----------------------|--------------------|

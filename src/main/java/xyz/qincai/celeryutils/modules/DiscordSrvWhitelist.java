@@ -7,6 +7,7 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.configuration.ConfigurationSection;
 import xyz.qincai.celeryutils.database.DatabaseManager;
 
 import java.sql.SQLException;
@@ -19,9 +20,14 @@ import java.util.logging.Logger;
 
 /** Handles DiscordSRV's linked and unlinked console commands on the server thread. */
 public final class DiscordSrvWhitelist {
-    private final Cache<UUID, String> attempts = CacheBuilder.newBuilder()
-            .maximumSize(1024).expireAfterWrite(15, TimeUnit.MINUTES).build();
+    private final Cache<UUID, String> attempts;
     private final Set<UUID> pendingNames = new HashSet<>();
+
+    public DiscordSrvWhitelist(ConfigurationSection config) {
+        attempts = CacheBuilder.newBuilder()
+                .maximumSize(Math.max(0, config.getLong("name-cache-size", 1024)))
+                .expireAfterWrite(Math.max(0, config.getLong("name-cache-minutes", 15)), TimeUnit.MINUTES).build();
+    }
 
     // A restart can happen between linking and joining. Only refresh grants we own.
     public void load(DatabaseManager db, Logger logger) {

@@ -24,6 +24,7 @@ import org.bukkit.event.player.*;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 import xyz.qincai.celeryutils.api.CeleryModule;
+import xyz.qincai.celeryutils.ModuleConfigs;
 
 import java.time.Duration;
 import java.util.*;
@@ -37,7 +38,8 @@ public final class AfkModule implements CeleryModule, Listener {
     private final List<Command> commands = new ArrayList<>();
     private BukkitTask task;
     private ConfigurationSection config;
-    private long timeout, kickTimeout, cooldown;
+    private long timeout, kickTimeout, cooldown, scanInterval;
+    private double scanRadius;
     private boolean freeze, preventCollisions, preventDamage, preventTarget, preventPickup;
     private boolean wakeOnTurn, wakeOnKeys;
     private Set<String> blockedCommands;
@@ -74,11 +76,12 @@ public final class AfkModule implements CeleryModule, Listener {
     }
 
     private void loadSettings() {
-        config = plugin.getConfig().getConfigurationSection("modules.afk");
-        if (config == null) config = new org.bukkit.configuration.MemoryConfiguration();
+        config = ModuleConfigs.read(plugin, "afk");
         timeout = config.getLong("timeout-seconds", 30) * 1000;
         kickTimeout = config.getLong("kick-timeout-seconds", 600) * 1000;
         cooldown = config.getLong("manual-cooldown-seconds", 60) * 1000;
+        scanInterval = Math.max(1, config.getLong("target-scan-seconds", 5)) * 1000;
+        scanRadius = Math.max(0, config.getDouble("target-scan-radius", 64));
         freeze = config.getBoolean("freeze-player", true);
         preventCollisions = config.getBoolean("prevent-collisions", true);
         preventDamage = config.getBoolean("prevent-damage", true);
@@ -140,9 +143,10 @@ public final class AfkModule implements CeleryModule, Listener {
                             .filter(p -> !(sender instanceof Player viewer) || viewer.canSee(p))
                             .map(p -> p.getName() + " (" + (clock.getAsLong() - session(p).since) / 1000 + "s)")
                             .sorted().collect(Collectors.joining(", "));
-                    sender.sendMessage("AFK: " + (names.isEmpty() ? "none" : names));
+                    sender.sendMessage(message("list", "AFK: {players}").replace("{players}",
+                            names.isEmpty() ? message("empty-list", "none") : names));
                 } else if (sender instanceof Player player) toggle(player);
-                else sender.sendMessage("Only players can toggle AFK.");
+                else sender.sendMessage(message("players-only", "Only players can toggle AFK."));
                 return true;
             }
         };
@@ -179,7 +183,7 @@ public final class AfkModule implements CeleryModule, Listener {
         if (s.away()) {
             if (preventTarget && now >= s.nextTargetScan) {
                 clearTargets(p);
-                s.nextTargetScan = now + 5000;
+                s.nextTargetScan = now + scanInterval;
             }
             if (kickTimeout > 0 && now - s.since >= kickTimeout && !p.hasPermission(permissionPrefix + "afk.bypass.kick"))
                 p.kick(Component.text(message("kick", "You were kicked for being AFK too long!")));
@@ -210,13 +214,13 @@ public final class AfkModule implements CeleryModule, Listener {
         apply(p, s);
         if (preventTarget) {
             clearTargets(p);
-            s.nextTargetScan = s.since + 5000;
+            s.nextTargetScan = s.since + scanInterval;
         }
         transition(p, true, reason);
     }
 
     private void clearTargets(Player player) {
-        for (Mob mob : player.getWorld().getNearbyEntitiesByType(Mob.class, player.getLocation(), 64)) {
+        for (Mob mob : player.getWorld().getNearbyEntitiesByType(Mob.class, player.getLocation(), scanRadius)) {
             if (!player.equals(mob.getTarget())) continue;
             mob.setTarget(null);
             if (mob.getTarget() == null) mob.getPathfinder().stopPathfinding();
@@ -234,9 +238,10 @@ public final class AfkModule implements CeleryModule, Listener {
             p.playerListName(s.markedName);
         }
         if (config.getBoolean("title-enabled", true)) {
+            Duration fade = Duration.ofMillis(Math.max(0, config.getLong("title-fade-millis", 300)));
             p.showTitle(Title.title(Component.text(message("title", "You are now AFK"), NamedTextColor.GOLD),
                     Component.text(message("subtitle", "Press a movement key or use /afk to return")),
-                    Title.Times.times(Duration.ofMillis(300), Duration.ofDays(1), Duration.ofMillis(300))));
+                    Title.Times.times(fade, Duration.ofSeconds(Math.max(0, config.getLong("title-duration-seconds", 86400))), fade)));
         }
     }
 
