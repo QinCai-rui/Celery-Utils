@@ -10,6 +10,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import xyz.qincai.celeryutils.api.CeleryModule;
 import xyz.qincai.celeryutils.modules.AfkModule;
@@ -58,6 +60,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
     private final Map<String, CeleryModule> modules = new HashMap<>();
     private UpdateChecker updateChecker;
     private DatabaseManager databaseManager;
+    private volatile DiscordSrvWhitelist discordSrvWhitelist;
     private NamespaceLogCleaner namespaceLogCleaner;
 
     @Override
@@ -89,6 +92,8 @@ public class CeleryUtils extends JavaPlugin implements Listener {
 
         databaseManager = new DatabaseManager(this);
         databaseManager.initialize(getConfig().getConfigurationSection("database"));
+
+        loadDiscordSrvWhitelist();
 
         updateChecker = new UpdateChecker(this);
         updateChecker.start();
@@ -474,8 +479,30 @@ public class CeleryUtils extends JavaPlugin implements Listener {
         return new HashMap<>(modules);
     }
 
+    private void loadDiscordSrvWhitelist() {
+        if (!getConfig().getBoolean("modules.discordsrv-whitelist.enabled")) {
+            discordSrvWhitelist = null;
+            return;
+        }
+        var hook = new DiscordSrvWhitelist();
+        hook.load(databaseManager, getLogger());
+        discordSrvWhitelist = hook;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPreLogin(AsyncPlayerPreLoginEvent event) {
+        // DiscordSRV issues its code even though this connection is denied.
+        var hook = discordSrvWhitelist;
+        if (hook != null && event.getLoginResult() != AsyncPlayerPreLoginEvent.Result.ALLOWED) {
+            hook.remember(event.getUniqueId(), event.getName());
+        }
+    }
+
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
+        if (discordSrvWhitelist != null) {
+            discordSrvWhitelist.onJoin(event.getPlayer());
+        }
         if (updateChecker != null) {
             updateChecker.notifyIfUpdateAvailable(event.getPlayer());
         }
@@ -499,8 +526,8 @@ public class CeleryUtils extends JavaPlugin implements Listener {
         String subcommand = args[0].toLowerCase();
         switch (subcommand) {
             case "discordsrv" -> {
-                if (getConfig().getBoolean("modules.discordsrv-whitelist.enabled", false)) {
-                    DiscordSrvWhitelist.handle(sender, args, databaseManager, getLogger());
+                if (discordSrvWhitelist != null) {
+                    discordSrvWhitelist.handle(sender, args, databaseManager, getLogger());
                 } else {
                     sender.sendMessage("DiscordSRV whitelist hooks are disabled.");
                 }
@@ -669,6 +696,8 @@ public class CeleryUtils extends JavaPlugin implements Listener {
 
             // Reload plugin config again after upgrade so the latest values are loaded.
             reloadConfig();
+
+            loadDiscordSrvWhitelist();
 
             // Determine desired enabled state from config
             boolean wantDiscord = isModuleEnabled("modules.discord-link.enabled", "modules.discord-sync.enabled");

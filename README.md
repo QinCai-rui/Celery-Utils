@@ -104,6 +104,8 @@ MinecraftDiscordAccountUnlinkedConsoleCommands:
   - "celeryutils:celeryutils discordsrv unlink %minecraftuuid% %discordid%"
 ```
 
+Celery Utils remembers the name from the blocked join for up to 15 minutes. It uses a cached profile only when its UUID matches. If the server has no matching profile yet, the first successful join fills in the name without removing whitelist access.
+
 The hooks accept server console commands only. Existing links are not replayed. Keep the current whitelist during migration. Unlink removes a grant only if the UUID and Discord ID match a record in `discordsrv_whitelist`. Entries already present at link time remain unmanaged. To roll back, remove the two commands and disable the hook. This leaves existing grants in place.
 
 **Offline accounts:** If AuthMe runs after the code is shown, someone else can claim an unlinked name before its owner. The code proves access to that connection only. The hooks rely on DiscordSRV for link policy. The old username channel's role rules and quota do not apply. DiscordSRV checks guild membership on login, separately from granting the whitelist entry.
