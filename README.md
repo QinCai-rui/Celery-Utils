@@ -71,6 +71,25 @@ To also stop ender pearls from loading chunks, set `misc.legacy-ender-pearl-beha
 `true` in Paper's `config/paper-world-defaults.yml` and restart. Check for per-world overrides.
 This also restores the older behavior where pearls are not saved with the player on logout.
 
+### DiscordSRV whitelist hooks
+
+A new player tries to join, sends DiscordSRV's code to the bot, then reconnects. DiscordSRV handles linking, nickname sync and chat. Celery Utils adds only the exact UUID that received the code. No second bot token is needed.
+
+1. Keep the Minecraft whitelist on. In Celery Utils set `modules.discordsrv-whitelist.enabled` to `true`. Disable `modules.discord-whitelist-channel.enabled` and `modules.discord-link.enabled` when retiring the separate username and code flows.
+2. In DiscordSRV's `linking.yml`, enable **Require linked account to play**, use `AsyncPlayerPreLoginEvent` so the code appears before the whitelist check, and disable **Whitelisted players bypass check**. Keep the Discord membership requirement and review bypass names. Make sure the prompt names the actual link channel or tells players to DM the bot.
+3. Append these commands to the corresponding lists in DiscordSRV's `config.yml`, preserving any other commands. Restart with both plugins installed.
+
+```yaml
+MinecraftDiscordAccountLinkedConsoleCommands:
+  - "celeryutils:celeryutils discordsrv link %minecraftuuid% %discordid%"
+MinecraftDiscordAccountUnlinkedConsoleCommands:
+  - "celeryutils:celeryutils discordsrv unlink %minecraftuuid% %discordid%"
+```
+
+The hooks accept server console commands only. Existing links are not replayed. Keep the current whitelist during migration. Unlink removes a grant only if the UUID and Discord ID match a record in `discordsrv_whitelist`. Entries already present at link time remain unmanaged. To roll back, remove the two commands and disable the hook. This leaves existing grants in place.
+
+**Offline accounts:** If AuthMe runs after the code is shown, someone else can claim an unlinked name before its owner. The code proves access to that connection only. The hooks rely on DiscordSRV for link policy. The old username channel's role rules and quota do not apply. DiscordSRV checks guild membership on login, separately from granting the whitelist entry.
+
 ### Discord whitelist
 
 Send one Minecraft username per message. Click **Undo** on the bot reply to remove your entry and free its slot. Only the requester can use the button. Deleting messages leaves the whitelist alone. For older entries, send `!remove WrongName` with the original spelling.

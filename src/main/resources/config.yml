@@ -3,7 +3,7 @@
 
 # NOTE: BUMP VERSION WHEN MAKING CHANGES TO THIS FILE
 # SERVER ADMIN: do not touch
-config-version: 13
+config-version: 14
 
 global:
   debug: false
@@ -74,6 +74,9 @@ modules:
       - tpahere
       - warp
       - shop
+  # Run the link and unlink console hooks described in the README.
+  discordsrv-whitelist:
+    enabled: false
   discord-link:
     enabled: false
   discord-whitelist-channel:

@@ -15,6 +15,7 @@ import xyz.qincai.celeryutils.api.CeleryModule;
 import xyz.qincai.celeryutils.modules.AfkModule;
 import xyz.qincai.celeryutils.modules.ChunkLoaderModule;
 import xyz.qincai.celeryutils.modules.DiscordLinkModule;
+import xyz.qincai.celeryutils.modules.DiscordSrvWhitelist;
 import xyz.qincai.celeryutils.modules.DiscordWhitelistChannelModule;
 import xyz.qincai.celeryutils.modules.EconomyPermissionsModule;
 import xyz.qincai.celeryutils.modules.DeathPenaltyModule;
@@ -492,6 +493,14 @@ public class CeleryUtils extends JavaPlugin implements Listener {
 
         String subcommand = args[0].toLowerCase();
         switch (subcommand) {
+            case "discordsrv" -> {
+                if (getConfig().getBoolean("modules.discordsrv-whitelist.enabled", false)) {
+                    DiscordSrvWhitelist.handle(sender, args, databaseManager, getLogger());
+                } else {
+                    sender.sendMessage("DiscordSRV whitelist hooks are disabled.");
+                }
+                return true;
+            }
             case "status" -> {
                 sender.sendMessage("§b§lCeleryUtils §7- §fStatus");
                 sender.sendMessage("§fVersion: §a" + getDescription().getVersion());
