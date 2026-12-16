@@ -100,7 +100,7 @@ class SpawnProtectionTest {
         assertFalse(protectedFromMining(b));
     }
 
-    @Test void successfulPlacementSurvivesListenerReloadAndSameMaterialElsewhereIsProtected() {
+    @Test void nonBypassPlacementSurvivesReloadButStaffReplacementIsProtected() {
         var b = block(-96, -63, -80, Material.STONE);
         var chunk = mock(Chunk.class);
         var data = mock(PersistentDataContainer.class);
@@ -118,7 +118,7 @@ class SpawnProtectionTest {
         protection.place(place);
         verify(place).setCancelled(true);
         assertTrue(protectedFromMining(b));
-        // A permitted staff placement reaches the monitor handler.
+        // A non-bypass placement is permitted when placement protection is disabled.
         protection.remember(place);
         protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
         assertFalse(protectedFromMining(b));
@@ -127,9 +127,61 @@ class SpawnProtectionTest {
         assertTrue(protectedFromMining(b));
         checkUse(b, false);
         when(b.getY()).thenReturn(-63);
-        protection.forget(new BlockBreakEvent(b, player));
+        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        protection.remember(place);
+        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(false);
         assertTrue(protectedFromMining(b));
         checkUse(b, false);
+        assertTrue(entries.isEmpty());
+    }
+
+    @Test void oldMarkersDoNotMakeStaffBlocksRemovable() {
+        var b = block(-80, 65, -64, Material.STONE);
+        var chunk = mock(Chunk.class);
+        var data = mock(PersistentDataContainer.class);
+        when(b.getChunk()).thenReturn(chunk);
+        when(chunk.getPersistentDataContainer()).thenReturn(data);
+        when(data.get(eq(new NamespacedKey("celeryutils", "placed/0/65/0")), eq(PersistentDataType.STRING)))
+                .thenReturn("STONE");
+        assertTrue(protectedFromMining(b));
+    }
+
+    @Test void publicDoorsGatesAndFacilitiesDenyHeldItemUse() {
+        config.set("usable-blocks", List.of("CRAFTING_TABLE"));
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        for (Material type : List.of(Material.OAK_DOOR, Material.OAK_FENCE_GATE, Material.CRAFTING_TABLE)) {
+            var target = block(-80, 65, -64, type);
+            var click = mock(PlayerInteractEvent.class);
+            when(click.getPlayer()).thenReturn(player);
+            when(click.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+            when(click.getClickedBlock()).thenReturn(target);
+            protection.interact(click);
+            verify(click, never()).setCancelled(true);
+            verify(click).setUseItemInHand(org.bukkit.event.Event.Result.DENY);
+        }
+    }
+
+    @Test void staffMultiPlacementClearsBothRemovableMarkers() {
+        var first = block(-80, 65, -64, Material.OAK_DOOR);
+        var second = block(-80, 66, -64, Material.OAK_DOOR);
+        var chunk = mock(Chunk.class);
+        var data = mock(PersistentDataContainer.class);
+        when(chunk.getPersistentDataContainer()).thenReturn(data);
+        when(first.getChunk()).thenReturn(chunk);
+        when(second.getChunk()).thenReturn(chunk);
+        var a = mock(BlockState.class);
+        var b = mock(BlockState.class);
+        when(a.getBlock()).thenReturn(first);
+        when(b.getBlock()).thenReturn(second);
+        var place = mock(BlockMultiPlaceEvent.class);
+        when(place.canBuild()).thenReturn(true);
+        when(place.getPlayer()).thenReturn(player);
+        when(place.getReplacedBlockStates()).thenReturn(List.of(a, b));
+        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        protection.remember(place);
+        verify(data).remove(new NamespacedKey("celeryutils", "removable/0/65/0"));
+        verify(data).remove(new NamespacedKey("celeryutils", "removable/0/66/0"));
+        verify(data, never()).set(any(), eq(PersistentDataType.STRING), anyString());
     }
 
     @Test void protectsSecondPartOfMultiPlacement() {

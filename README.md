@@ -34,11 +34,13 @@ The root file contains only switches. On upgrade, CeleryUtils backs up changed f
 2. Set `spawn-protection=0` in `server.properties` and restart. Vanilla can reject mining before CeleryUtils sees the break. CeleryUtils never edits that file.
 3. Check spawn as a non-operator. The default radius of 16 covers a 33×33 square at every height. The square follows the world's spawn, not beds or a separate `/spawn` warp.
 
-Enable protection before players build. Minecraft saves block states without placement history. CeleryUtils protects existing blocks and records successful placements inside the square in each chunk. Operators can place blocks by default. Anyone can use and mine recorded placements and matching `existing-blocks` exceptions. This does not grant permission to place new blocks or empty buckets. To restrict operators too, clear `bypass-permission`.
+Enable protection before players build. Minecraft saves block states without placement history. Staff placements are protected. If `prevent-placement` is disabled, successful placements by players without bypass permission are recorded in each chunk and remain removable. Matching `existing-blocks` exceptions also remain removable. To restrict operators too, clear `bypass-permission`.
+
+Markers written by older versions did not distinguish staff from other players, so this version ignores them. Add verified old player builds to `existing-blocks` if they should remain removable.
 
 For an existing world, compare a copy with untouched terrain. Add verified exceptions under `spawn-protection.existing-blocks`, one string per block, such as `"-12 63 7 COBBLESTONE"`. The coordinates and material must both match. A different seed, generator, decoration order, or natural growth can produce differences unrelated to players. Review the list after moving spawn or editing the world offline.
 
-Falling blocks normally drop as items instead of settling. The dragon egg stays still when mined. To allow public facilities, add their materials to `usable-blocks`. Protection does not restore missing terrain, prevent a wall outside the boundary, or stop commands and plugins that edit blocks without firing events. Check that players can walk out before opening an existing spawn.
+Falling blocks normally drop as items instead of settling. The dragon egg stays still when mined. Wooden doors and fence gates are usable. To allow other public facilities, add their materials to `usable-blocks`. Items cannot be used on those blocks, preventing edits such as stripping or dyeing. Protection does not restore missing terrain, prevent a wall outside the boundary, or stop commands and plugins that edit blocks without firing events. Check that players can walk out before opening an existing spawn.
 
 ### Switch from Vanilla Refresh to Vanilla Tweaks
 

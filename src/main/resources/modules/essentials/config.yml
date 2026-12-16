@@ -3,7 +3,7 @@
 
 # NOTE: BUMP VERSION WHEN MAKING CHANGES TO THIS FILE
 # SERVER ADMIN: do not touch
-config-version: 9
+config-version: 10
 
 # Set spawn-protection=0 in server.properties and restart before enabling.
 spawn-protection:
@@ -16,8 +16,8 @@ spawn-protection:
   bypass-permission: celeryutils.spawn.bypass
   protect-terrain: true
   prevent-placement: true
-  # The plugin tracks successful placements in this area, including staff edits.
-  # Players can use and mine tracked blocks and matching "x y z MATERIAL" exceptions.
+  # Successful non-bypass placements are removable when placement is enabled.
+  # Staff placements are protected. Matching "x y z MATERIAL" exceptions remain removable.
   existing-blocks: []
   always-breakable: [DRAGON_EGG]
   block-pistons: true
@@ -31,7 +31,7 @@ spawn-protection:
   block-portal-creation: true
   # Block right-click edits, such as stripping logs or making dirt paths.
   block-interactions: true
-  # Exact material names for public facilities. Placement/bucket checks still apply.
+  # Wooden doors and fence gates are also usable. Items cannot be used on public blocks.
   usable-blocks: [ENDER_CHEST, CRAFTING_TABLE]
   # Plain action bar text. Empty disables it.
   message: "World spawn is protected."

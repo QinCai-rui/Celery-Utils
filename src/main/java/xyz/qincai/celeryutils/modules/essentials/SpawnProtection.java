@@ -97,12 +97,20 @@ public final class SpawnProtection implements Listener {
     }
 
     private void deny(Cancellable event, Player player) {
-        if (!bypass.isBlank() && player.hasPermission(bypass)) return;
+        if (authorized(player)) return;
         event.setCancelled(true);
         if (!message.isEmpty()) player.sendActionBar(Component.text(message));
     }
 
+    private boolean authorized(Player player) {
+        return !bypass.isBlank() && player.hasPermission(bypass);
+    }
+
     private static NamespacedKey key(Block b) {
+        return new NamespacedKey("celeryutils", "removable/" + (b.getX() & 15) + "/" + b.getY() + "/" + (b.getZ() & 15));
+    }
+
+    private static NamespacedKey oldKey(Block b) {
         return new NamespacedKey("celeryutils", "placed/" + (b.getX() & 15) + "/" + b.getY() + "/" + (b.getZ() & 15));
     }
 
@@ -123,7 +131,7 @@ public final class SpawnProtection implements Listener {
     @EventHandler(priority = MONITOR, ignoreCancelled = true)
     public void forget(BlockBreakEvent event) {
         Block b = event.getBlock();
-        if (inside(b)) b.getChunk().getPersistentDataContainer().remove(key(b));
+        if (inside(b)) clear(b);
     }
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
@@ -138,8 +146,20 @@ public final class SpawnProtection implements Listener {
     public void remember(BlockPlaceEvent event) {
         if (!event.canBuild()) return;
         if (event instanceof BlockMultiPlaceEvent multi) {
-            for (BlockState state : multi.getReplacedBlockStates()) mark(state.getBlock());
-        } else mark(event.getBlockPlaced());
+            for (BlockState state : multi.getReplacedBlockStates()) record(state.getBlock(), event.getPlayer());
+        } else record(event.getBlockPlaced(), event.getPlayer());
+    }
+
+    private void clear(Block b) {
+        var data = b.getChunk().getPersistentDataContainer();
+        data.remove(key(b));
+        data.remove(oldKey(b));
+    }
+
+    private void record(Block b, Player player) {
+        if (!inside(b)) return;
+        clear(b);
+        if (!authorized(player)) mark(b);
     }
 
     private void mark(Block b) {
@@ -151,11 +171,17 @@ public final class SpawnProtection implements Listener {
         if (!interactions || event.getClickedBlock() == null) return;
         Block b = event.getClickedBlock();
         if (!inside(b)) return;
+        if (authorized(event.getPlayer())) return;
         boolean trample = event.getAction() == Action.PHYSICAL
                 && (b.getType() == Material.FARMLAND || b.getType() == Material.TURTLE_EGG);
-        if (trample || (event.getAction() == Action.RIGHT_CLICK_BLOCK
-                && !usable.contains(b.getType().name()) && !playerPlaced(b))) {
+        String type = b.getType().name();
+        boolean publicBlock = usable.contains(type) || type.endsWith("_FENCE_GATE")
+                || type.endsWith("_DOOR") && !type.equals("IRON_DOOR");
+        if (trample || (event.getAction() == Action.RIGHT_CLICK_BLOCK && !publicBlock && !playerPlaced(b))) {
             deny(event, event.getPlayer());
+        } else if (event.getAction() == Action.RIGHT_CLICK_BLOCK && publicBlock) {
+            // Open the facility but do not let an item alter it (axes, dyes, spawn eggs, etc.).
+            event.setUseItemInHand(Event.Result.DENY);
         }
     }
 
