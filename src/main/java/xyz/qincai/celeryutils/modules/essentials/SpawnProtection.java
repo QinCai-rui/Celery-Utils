@@ -180,6 +180,13 @@ public final class SpawnProtection implements Listener {
         String type = b.getType().name();
         boolean publicBlock = usable.contains(type) || type.endsWith("_FENCE_GATE")
                 || type.endsWith("_DOOR") && !type.equals("IRON_DOOR");
+        if (event.getAction() == Action.RIGHT_CLICK_BLOCK && event.hasItem() && event.getMaterial().isEdible()
+                && (!publicBlock || event.getPlayer().isSneaking())) {
+            // Let the client continue to eating without using the block or planting the food.
+            event.setUseInteractedBlock(Event.Result.DENY);
+            if (event.useItemInHand() != Event.Result.DENY) event.setUseItemInHand(Event.Result.ALLOW);
+            return;
+        }
         if (trample || (event.getAction() == Action.RIGHT_CLICK_BLOCK && !publicBlock && !playerPlaced(b))) {
             deny(event, event.getPlayer());
         } else if (event.getAction() == Action.RIGHT_CLICK_BLOCK && publicBlock) {

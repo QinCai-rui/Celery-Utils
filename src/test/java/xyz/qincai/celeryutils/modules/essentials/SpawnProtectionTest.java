@@ -148,6 +148,22 @@ class SpawnProtectionTest {
         assertTrue(protectedFromMining(b));
     }
 
+    @Test void eatingDoesNotOpenProtectedContainersOrWarnThePlayer() {
+        var chest = block(-80, 65, -64, Material.CHEST);
+        var food = mock(Material.class);
+        when(food.isEdible()).thenReturn(true);
+        var click = mock(PlayerInteractEvent.class);
+        when(click.getPlayer()).thenReturn(player);
+        when(click.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+        when(click.getClickedBlock()).thenReturn(chest);
+        when(click.hasItem()).thenReturn(true);
+        when(click.getMaterial()).thenReturn(food);
+        protection.interact(click);
+        verify(click).setUseInteractedBlock(org.bukkit.event.Event.Result.DENY);
+        verify(click).setUseItemInHand(org.bukkit.event.Event.Result.ALLOW);
+        verify(click, never()).setCancelled(true);
+    }
+
     @Test void publicDoorsGatesAndFacilitiesDenyHeldItemUse() {
         config.set("usable-blocks", List.of("CRAFTING_TABLE"));
         protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
