@@ -38,6 +38,7 @@ public final class SpawnProtection implements Listener {
     private final World world;
     private final Logger log;
     private final int radius;
+    private final boolean fixedCenter;
     private int centerX, centerZ;
     private final String bypass, message;
     private final Set<String> exceptions, breakable, usable;
@@ -45,13 +46,21 @@ public final class SpawnProtection implements Listener {
             growth, fire, explosions, portals, interactions;
 
     public SpawnProtection(World world, ConfigurationSection config, Logger log) {
+        this(world, config, config, log);
+    }
+
+    public SpawnProtection(World world, ConfigurationSection config, ConfigurationSection area, Logger log) {
         this.world = world;
         this.log = log;
-        radius = config.getInt("radius", 16);
-        center();
+        radius = area.getInt("radius", 16);
+        fixedCenter = area.isSet("center.x") && area.isSet("center.z");
+        if (fixedCenter) {
+            centerX = area.getInt("center.x");
+            centerZ = area.getInt("center.z");
+        } else center();
         bypass = config.getString("bypass-permission", "celeryutils.spawn.bypass");
         message = config.getString("message", "");
-        exceptions = Set.copyOf(config.getStringList("existing-blocks"));
+        exceptions = Set.copyOf(area.getStringList("existing-blocks"));
         breakable = config.isList("always-breakable") ? Set.copyOf(config.getStringList("always-breakable"))
                 : Set.of("DRAGON_EGG");
         usable = Set.copyOf(config.getStringList("usable-blocks"));
@@ -69,6 +78,10 @@ public final class SpawnProtection implements Listener {
         interactions = config.getBoolean("block-interactions", true);
     }
 
+    public boolean protects(World candidate) {
+        return world == candidate;
+    }
+
     private void center() {
         Location spawn = world.getSpawnLocation();
         centerX = spawn.getBlockX();
@@ -77,7 +90,7 @@ public final class SpawnProtection implements Listener {
 
     @EventHandler
     public void moved(SpawnChangeEvent event) {
-        if (event.getWorld() == world) center();
+        if (event.getWorld() == world && !fixedCenter) center();
     }
 
     private boolean inside(Block b) {
@@ -85,7 +98,7 @@ public final class SpawnProtection implements Listener {
     }
 
     private boolean inside(int x, int z) {
-        return Math.abs(x - centerX) <= radius && Math.abs(z - centerZ) <= radius;
+        return Math.abs((long) x - centerX) <= radius && Math.abs((long) z - centerZ) <= radius;
     }
 
     private boolean destination(Block b, BlockFace direction) {
@@ -280,11 +293,11 @@ public final class SpawnProtection implements Listener {
         if (event.getTo() != type) {
             if (inside(b)) {
                 if (type == Material.DRAGON_EGG) event.setCancelled(true);
-                else entity.getPersistentDataContainer().set(INTERNAL_FALL, PersistentDataType.BYTE, (byte) 1);
-            }
+                else entity.getPersistentDataContainer().set(INTERNAL_FALL, PersistentDataType.STRING, world.getUID().toString());
+            } else entity.getPersistentDataContainer().remove(INTERNAL_FALL);
             return;
         }
-        if (inside(b) == entity.getPersistentDataContainer().has(INTERNAL_FALL)) return;
+        if (inside(b) == world.getUID().toString().equals(entity.getPersistentDataContainer().get(INTERNAL_FALL, PersistentDataType.STRING))) return;
         // Cancelling landing discards the entity, so recover its item first.
         if (entity.getDropItem() || type == Material.DRAGON_EGG) {
             if (!type.isItem()) {
@@ -306,7 +319,7 @@ public final class SpawnProtection implements Listener {
         Block b = event.getBlock();
         if (inside(b) && event.getEntity() instanceof FallingBlock entity
                 && event.getTo() == entity.getBlockData().getMaterial()) {
-            if (entity.getPersistentDataContainer().has(INTERNAL_FALL)) clear(b);
+            if (world.getUID().toString().equals(entity.getPersistentDataContainer().get(INTERNAL_FALL, PersistentDataType.STRING))) clear(b);
             else b.getChunk().getPersistentDataContainer().set(key(b), PersistentDataType.STRING, event.getTo().name());
         }
     }
@@ -378,6 +391,8 @@ public final class SpawnProtection implements Listener {
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void portal(PortalCreateEvent event) {
         if (!portals || event.getWorld() != world || !touches(event.getBlocks())) return;
+        // The End arrival platform is rebuilt when players enter; blocking it can strand them.
+        if (event.getReason() == PortalCreateEvent.CreateReason.END_PLATFORM) return;
         if (event.getReason() == PortalCreateEvent.CreateReason.FIRE
                 && event.getEntity() instanceof Player player && authorized(player)) return;
         event.setCancelled(true);

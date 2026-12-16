@@ -3,7 +3,7 @@
 
 # NOTE: BUMP VERSION WHEN MAKING CHANGES TO THIS FILE
 # SERVER ADMIN: do not touch
-config-version: 11
+config-version: 12
 
 # Set spawn-protection=0 in server.properties and restart before enabling.
 spawn-protection:
@@ -12,6 +12,22 @@ spawn-protection:
   world: primary
   # Inclusive square: 16 protects 33 x 33 blocks.
   radius: 16
+  # Optional fixed center; omit both coordinates to follow world spawn.
+  # center: {x: 0, z: 0}
+  # These areas are independently enabled, and share the rules below. "nether" and
+  # "end" select the first loaded world of that dimension; use a world name instead.
+  nether:
+    enabled: false
+    world: nether
+    radius: 32
+    center: {x: -8, z: -4}
+    existing-blocks: []
+  end:
+    enabled: false
+    world: end
+    radius: 16
+    # Omit center to follow this world's spawn.
+    existing-blocks: []
   # Includes manual growth, ignition and portal lighting. Blank restricts operators too.
   bypass-permission: celeryutils.spawn.bypass
   protect-terrain: true

@@ -300,4 +300,54 @@ class SpawnProtectionTest {
         assertFalse(after.isCancelled());
         verify(outside, never()).getRelative(any(BlockFace.class));
     }
+    @Test void fixedAreaHasInclusiveBoundsAndDoesNotFollowSpawn() {
+        var area = new YamlConfiguration();
+        area.set("center.x", -8); area.set("center.z", -4); area.set("radius", 32);
+        protection = new SpawnProtection(world, config, area, Logger.getAnonymousLogger());
+        var chunk = mock(Chunk.class);
+        when(chunk.getPersistentDataContainer()).thenReturn(mock(PersistentDataContainer.class));
+        for (int[] point : List.of(new int[]{-40, -36}, new int[]{24, 28}, new int[]{25, 28}, new int[]{24, 29})) {
+            var b = block(point[0], 64, point[1], Material.STONE);
+            when(b.getChunk()).thenReturn(chunk);
+            assertEquals(point[0] <= 24 && point[1] <= 28, protectedFromMining(b));
+        }
+        when(world.getSpawnLocation()).thenReturn(new Location(world, 500, 64, 500));
+        protection.moved(new SpawnChangeEvent(world, new Location(world, 0, 64, 0)));
+        var b = block(-8, 64, -4, Material.STONE); when(b.getChunk()).thenReturn(chunk);
+        assertTrue(protectedFromMining(b));
+    }
+
+    @Test void exceptionsArePerWorldAndEndPlatformCanRegenerate() {
+        var area = new YamlConfiguration();
+        area.set("radius", 16);
+        var other = new SpawnProtection(world, config, area, Logger.getAnonymousLogger());
+        var b = block(-69, 34, -48, Material.GRAVEL);
+        var chunk = mock(Chunk.class); when(b.getChunk()).thenReturn(chunk);
+        when(chunk.getPersistentDataContainer()).thenReturn(mock(PersistentDataContainer.class));
+        var mine = new BlockBreakEvent(b, player); other.mine(mine);
+        assertTrue(mine.isCancelled());
+        var state = mock(BlockState.class);
+        when(state.getWorld()).thenReturn(world); when(state.getX()).thenReturn(-80); when(state.getZ()).thenReturn(-64);
+        var platform = new PortalCreateEvent(List.of(state), world, null, PortalCreateEvent.CreateReason.END_PLATFORM);
+        other.portal(platform); assertFalse(platform.isCancelled());
+        var portal = new PortalCreateEvent(List.of(state), world, null, PortalCreateEvent.CreateReason.NETHER_PAIR);
+        other.portal(portal); assertTrue(portal.isCancelled());
+    }
+
+    @Test void fallingBlockFromAnotherProtectedWorldIsTreatedAsIncoming() {
+        var destinationId = java.util.UUID.randomUUID();
+        when(world.getUID()).thenReturn(destinationId);
+        var falling = mock(org.bukkit.entity.FallingBlock.class);
+        var data = mock(PersistentDataContainer.class);
+        var blockData = mock(org.bukkit.block.data.BlockData.class);
+        when(falling.getPersistentDataContainer()).thenReturn(data);
+        when(falling.getBlockData()).thenReturn(blockData);
+        when(blockData.getMaterial()).thenReturn(Material.SAND);
+        when(data.get(eq(new NamespacedKey("celeryutils", "spawn_fall")), eq(PersistentDataType.STRING)))
+                .thenReturn(java.util.UUID.randomUUID().toString());
+        var event = new org.bukkit.event.entity.EntityChangeBlockEvent(falling, block(-80, 65, -64, Material.AIR), blockData);
+        protection.change(event);
+        assertTrue(event.isCancelled());
+    }
+
 }
