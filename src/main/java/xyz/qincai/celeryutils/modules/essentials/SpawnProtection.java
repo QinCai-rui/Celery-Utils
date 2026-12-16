@@ -32,6 +32,9 @@ import static org.bukkit.event.EventPriority.MONITOR;
 
 /** Protect the original world, storing only exceptions in the chunks that own them. */
 public final class SpawnProtection implements Listener {
+    private static final NamespacedKey INTERNAL_FALL = new NamespacedKey("celeryutils", "spawn_fall");
+    private Block fertilized;
+    private long fertilizedTick;
     private final World world;
     private final Logger log;
     private final int radius;
@@ -103,7 +106,7 @@ public final class SpawnProtection implements Listener {
     }
 
     private boolean authorized(Player player) {
-        return !bypass.isBlank() && player.hasPermission(bypass);
+        return player != null && !bypass.isBlank() && player.hasPermission(bypass);
     }
 
     private static NamespacedKey key(Block b) {
@@ -201,19 +204,21 @@ public final class SpawnProtection implements Listener {
         Block from = event.getBlock();
         if (from.getWorld() != world) return;
         boolean enters = event.getFace() == BlockFace.SELF ? inside(event.getToBlock()) : destination(from, event.getFace());
-        if (inside(from) || enters) {
-            if (from.getType() == Material.DRAGON_EGG ? falling : fluids) event.setCancelled(true);
-        }
-    }
-
-    @EventHandler(priority = HIGHEST, ignoreCancelled = true)
-    public void fluidLevel(FluidLevelChangeEvent event) {
-        if (fluids && inside(event.getBlock())) event.setCancelled(true);
+        boolean starts = inside(from);
+        if (from.getType() == Material.DRAGON_EGG ? falling && (starts || enters) : fluids && starts != enters)
+            event.setCancelled(true);
     }
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void absorb(SpongeAbsorbEvent event) {
-        if (fluids && touches(event.getBlocks())) event.setCancelled(true);
+        if (!fluids || event.getBlock().getWorld() != world) return;
+        boolean source = inside(event.getBlock());
+        for (BlockState state : event.getBlocks()) {
+            if (source != inside(state.getX(), state.getZ())) {
+                event.setCancelled(true);
+                return;
+            }
+        }
     }
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
@@ -221,7 +226,8 @@ public final class SpawnProtection implements Listener {
         Block b = event.getBlock();
         if (!dispensers || b.getWorld() != world || Math.abs(b.getX() - centerX) > radius + 1
                 || Math.abs(b.getZ() - centerZ) > radius + 1) return;
-        if (inside(b) || b.getBlockData() instanceof Directional d && destination(b, d.getFacing())) event.setCancelled(true);
+        if (b.getBlockData() instanceof Directional d && inside(b) != destination(b, d.getFacing()))
+            event.setCancelled(true);
     }
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
@@ -239,12 +245,13 @@ public final class SpawnProtection implements Listener {
         if (base.getWorld() != world) return;
         // Paper reports the movement direction (toward the base for a sticky pull).
         BlockFace move = event.getDirection();
-        if (inside(base) || event instanceof BlockPistonExtendEvent && destination(base, move)) {
+        boolean source = inside(base);
+        if (event instanceof BlockPistonExtendEvent && source != destination(base, move)) {
             event.setCancelled(true);
             return;
         }
         for (Block b : blocks) {
-            if (inside(b) || destination(b, move)) {
+            if (inside(b) != source || destination(b, move) != source) {
                 event.setCancelled(true);
                 return;
             }
@@ -254,16 +261,25 @@ public final class SpawnProtection implements Listener {
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void change(EntityChangeBlockEvent event) {
         Block b = event.getBlock();
-        if (!inside(b)) return;
+        if (b.getWorld() != world) return;
         if (!(event.getEntity() instanceof FallingBlock entity)) {
-            if (entities) event.setCancelled(true);
+            if (entities && inside(b) && !(event.getEntity() instanceof Player player && authorized(player)))
+                event.setCancelled(true);
             return;
         }
         if (!falling) return;
-        // The same event fires at takeoff (replacing the source with air/fluid).
-        // Cancelling that leaves the original intact. Cancelling landing discards the entity.
+        // Tag the actual takeoff, not the entity's spawn point after a portal transfer.
         Material type = entity.getBlockData().getMaterial();
-        if (event.getTo() == type && (entity.getDropItem() || type == Material.DRAGON_EGG)) {
+        if (event.getTo() != type) {
+            if (inside(b)) {
+                if (type == Material.DRAGON_EGG) event.setCancelled(true);
+                else entity.getPersistentDataContainer().set(INTERNAL_FALL, PersistentDataType.BYTE, (byte) 1);
+            }
+            return;
+        }
+        if (inside(b) == entity.getPersistentDataContainer().has(INTERNAL_FALL)) return;
+        // Cancelling landing discards the entity, so recover its item first.
+        if (entity.getDropItem() || type == Material.DRAGON_EGG) {
             if (!type.isItem()) {
                 log.warning("No item for " + type + " at " + b.getLocation() + "; allowing removable landing");
                 return;
@@ -277,19 +293,22 @@ public final class SpawnProtection implements Listener {
         event.setCancelled(true);
     }
 
-    // A plugin may veto item creation. Keep a fallback landing removable, never both block and item.
+    // Protect internal landings. Only an incoming fallback landing should be removable.
     @EventHandler(priority = MONITOR, ignoreCancelled = true)
     public void landed(EntityChangeBlockEvent event) {
         Block b = event.getBlock();
         if (inside(b) && event.getEntity() instanceof FallingBlock entity
                 && event.getTo() == entity.getBlockData().getMaterial()) {
-            b.getChunk().getPersistentDataContainer().set(key(b), PersistentDataType.STRING, event.getTo().name());
+            if (entity.getPersistentDataContainer().has(INTERNAL_FALL)) clear(b);
+            else b.getChunk().getPersistentDataContainer().set(key(b), PersistentDataType.STRING, event.getTo().name());
         }
     }
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void form(BlockFormEvent event) {
         if (!inside(event.getBlock())) return;
+        if (event instanceof EntityBlockFormEvent form && form.getEntity() instanceof Player player
+                && authorized(player)) return;
         boolean liquid = event.getBlock().isLiquid() || event instanceof EntityBlockFormEvent;
         if (liquid ? fluids : growth) event.setCancelled(true);
     }
@@ -299,24 +318,39 @@ public final class SpawnProtection implements Listener {
         if (inside(event.getBlock()) && (event.getSource().getType() == Material.FIRE ? fire : growth)) event.setCancelled(true);
     }
 
+    // Crops fire an anonymous grow event before the player-bearing fertilize event.
+    @EventHandler(priority = MONITOR, ignoreCancelled = true)
+    public void boneMeal(PlayerInteractEvent event) {
+        if (!growth || event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getMaterial() != Material.BONE_MEAL
+                || event.useItemInHand() == Event.Result.DENY || event.getClickedBlock() == null
+                || !inside(event.getClickedBlock()) || !authorized(event.getPlayer())) return;
+        fertilized = event.getClickedBlock();
+        fertilizedTick = world.getGameTime();
+    }
+
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void grow(BlockGrowEvent event) {
-        if (growth && inside(event.getBlock())) event.setCancelled(true);
+        if (!growth || !inside(event.getBlock())) return;
+        if (event.getBlock().equals(fertilized) && fertilizedTick == world.getGameTime()) {
+            fertilized = null;
+            return;
+        }
+        event.setCancelled(true);
     }
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void tree(StructureGrowEvent event) {
-        if (growth && touches(event.getBlocks())) event.setCancelled(true);
+        if (growth && touches(event.getBlocks()) && !authorized(event.getPlayer())) event.setCancelled(true);
     }
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void fertilize(BlockFertilizeEvent event) {
-        if (growth && touches(event.getBlocks())) event.setCancelled(true);
+        if (growth && touches(event.getBlocks()) && !authorized(event.getPlayer())) event.setCancelled(true);
     }
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void ignite(BlockIgniteEvent event) {
-        if (fire && inside(event.getBlock())) event.setCancelled(true);
+        if (fire && inside(event.getBlock()) && !authorized(event.getPlayer())) event.setCancelled(true);
     }
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
@@ -336,7 +370,10 @@ public final class SpawnProtection implements Listener {
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void portal(PortalCreateEvent event) {
-        if (portals && event.getWorld() == world && touches(event.getBlocks())) event.setCancelled(true);
+        if (!portals || event.getWorld() != world || !touches(event.getBlocks())) return;
+        if (event.getReason() == PortalCreateEvent.CreateReason.FIRE
+                && event.getEntity() instanceof Player player && authorized(player)) return;
+        event.setCancelled(true);
     }
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)

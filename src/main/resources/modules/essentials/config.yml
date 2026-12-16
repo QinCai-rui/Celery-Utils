@@ -3,7 +3,7 @@
 
 # NOTE: BUMP VERSION WHEN MAKING CHANGES TO THIS FILE
 # SERVER ADMIN: do not touch
-config-version: 10
+config-version: 11
 
 # Set spawn-protection=0 in server.properties and restart before enabling.
 spawn-protection:
@@ -12,7 +12,7 @@ spawn-protection:
   world: primary
   # Inclusive square: 16 protects 33 x 33 blocks.
   radius: 16
-  # Applies to direct edits only. Leave blank to restrict operators too.
+  # Includes manual growth, ignition and portal lighting. Blank restricts operators too.
   bypass-permission: celeryutils.spawn.bypass
   protect-terrain: true
   prevent-placement: true
@@ -20,6 +20,8 @@ spawn-protection:
   # Staff placements are protected. Matching "x y z MATERIAL" exceptions remain removable.
   existing-blocks: []
   always-breakable: [DRAGON_EGG]
+  # These four guards stop movement across the boundary. Internal builds can run.
+  # Buckets still require bypass, and dragon eggs stay recoverable.
   block-pistons: true
   block-fluids: true
   block-dispensers: true

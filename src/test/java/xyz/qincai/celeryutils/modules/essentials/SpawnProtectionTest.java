@@ -10,6 +10,8 @@ import org.bukkit.event.block.*;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.world.SpawnChangeEvent;
+import org.bukkit.event.world.StructureGrowEvent;
+import org.bukkit.event.world.PortalCreateEvent;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.junit.jupiter.api.BeforeEach;
@@ -198,7 +200,59 @@ class SpawnProtectionTest {
         verify(multi).setCancelled(true);
     }
 
+    @Test void onlyBuildersCanGrowTreesIgniteAndLightPortals() {
+        var sapling = block(-80, 65, -64, Material.OAK_SAPLING);
+        var state = mock(BlockState.class);
+        when(state.getWorld()).thenReturn(world);
+        when(state.getX()).thenReturn(-80);
+        when(state.getZ()).thenReturn(-64);
+        var changes = List.of(state);
+        var pos = new Location(world, -80, 65, -64);
+        for (boolean bypass : List.of(false, true)) {
+            when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(bypass);
+            var tree = new StructureGrowEvent(pos, TreeType.TREE, true, player, changes);
+            var meal = new BlockFertilizeEvent(sapling, player, changes);
+            var fire = new BlockIgniteEvent(sapling, BlockIgniteEvent.IgniteCause.FLINT_AND_STEEL, player);
+            var portal = new PortalCreateEvent(changes, world, player, PortalCreateEvent.CreateReason.FIRE);
+            protection.tree(tree);
+            protection.fertilize(meal);
+            protection.ignite(fire);
+            protection.portal(portal);
+            assertEquals(!bypass, tree.isCancelled());
+            assertEquals(!bypass, meal.isCancelled());
+            assertEquals(!bypass, fire.isCancelled());
+            assertEquals(!bypass, portal.isCancelled());
+        }
+        var natural = new StructureGrowEvent(pos, TreeType.TREE, false, null, changes);
+        protection.tree(natural);
+        assertTrue(natural.isCancelled());
+        var spread = new BlockIgniteEvent(sapling, BlockIgniteEvent.IgniteCause.SPREAD, (Player) null);
+        protection.ignite(spread);
+        assertTrue(spread.isCancelled());
+    }
+
+    @Test void waterAndLavaStayOnTheirSideOfTheBoundary() {
+        for (Material liquid : List.of(Material.WATER, Material.LAVA)) {
+            var edge = block(-64, 70, -64, liquid);
+            var outside = block(-63, 70, -64, liquid);
+            for (var from : List.of(edge, outside)) {
+                for (var face : List.of(BlockFace.WEST, BlockFace.EAST, BlockFace.DOWN)) {
+                    var flow = new BlockFromToEvent(from, face);
+                    protection.flow(flow);
+                    assertEquals(from == edge ? face == BlockFace.EAST : face == BlockFace.WEST, flow.isCancelled());
+                }
+            }
+        }
+    }
+
     @Test void stopsPistonHeadsSideLoadsAndStickyPulls() {
+        var inner = block(-66, 100, -64, Material.PISTON);
+        var internal = new BlockPistonExtendEvent(inner, List.of(block(-65, 100, -64, Material.STONE)), BlockFace.EAST);
+        protection.extend(internal);
+        assertFalse(internal.isCancelled());
+        var outward = new BlockPistonExtendEvent(inner, List.of(block(-64, 100, -64, Material.STONE)), BlockFace.EAST);
+        protection.extend(outward);
+        assertTrue(outward.isCancelled());
         var base = block(-63, 100, -64, Material.PISTON);
         var head = new BlockPistonExtendEvent(base, List.of(), BlockFace.WEST);
         protection.extend(head);
