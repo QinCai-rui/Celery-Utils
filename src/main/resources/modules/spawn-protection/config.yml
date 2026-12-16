@@ -1,0 +1,55 @@
+# Enable modules.spawn-protection.enabled in config.yml. Set spawn-protection=0 in server.properties.
+config-version: 1
+
+# Inclusive squares at every height. Omit center to follow the world's spawn.
+# Use a loaded world name or the dimension aliases below.
+# existing-blocks entries are removable exceptions: "x y z MATERIAL".
+overworld:
+  enabled: true
+  world: primary
+  radius: 16
+  existing-blocks: []
+nether:
+  enabled: false
+  world: nether
+  radius: 32
+  # center: {x: -8, z: -4}
+  existing-blocks: []
+end:
+  enabled: false
+  world: end
+  radius: 16
+  existing-blocks: []
+
+# Shared rules. A blank permission removes bypass even for operators.
+bypass-permission: celeryutils.spawn.bypass
+block-pvp: true
+# If either player has bypass, both can fight back.
+bypass-pvp: true
+block-spawn-eggs: true
+bypass-spawn-eggs: true
+
+# Existing mobs can enter and attack. These are Bukkit CreatureSpawnEvent reasons.
+block-hostile-spawns: true
+hostile-spawn-reasons: [NATURAL, CHUNK_GEN, JOCKEY, SPAWNER, TRIAL_SPAWNER, REINFORCEMENTS, PATROL, RAID, VILLAGE_INVASION, TRAP, SILVERFISH_BLOCK, ENDER_PEARL, SLIME_SPLIT, SPELL]
+# Stops portal-generated zombified piglins without stopping portal travel.
+block-portal-spawns: true
+
+protect-terrain: true
+prevent-placement: true
+always-breakable: [DRAGON_EGG]
+# These four guards stop movement across the boundary. Internal builds can run.
+block-pistons: true
+block-fluids: true
+block-dispensers: true
+block-falling-blocks: true
+block-entity-changes: true
+block-growth: true
+block-fire: true
+block-explosions: true
+block-portal-creation: true
+block-interactions: true
+# Wooden doors and fence gates are also usable.
+usable-blocks: [ENDER_CHEST, CRAFTING_TABLE]
+# Plain action bar text. Empty disables it.
+message: "World spawn is protected."

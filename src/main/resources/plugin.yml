@@ -21,7 +21,7 @@ commands:
 
 permissions:
   celeryutils.spawn.bypass:
-    description: Edit terrain and place protected blocks at world spawn
+    description: Bypass spawn building rules and configured PvP and spawn egg restrictions
     default: op
   celeryutils.afk:
     default: true

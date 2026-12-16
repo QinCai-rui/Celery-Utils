@@ -21,6 +21,7 @@ import xyz.qincai.celeryutils.modules.NetherRoofModule;
 import xyz.qincai.celeryutils.modules.PvPModule;
 import xyz.qincai.celeryutils.modules.tweaks.VanillaTweaksModule;
 import xyz.qincai.celeryutils.modules.EssentialsModule;
+import xyz.qincai.celeryutils.modules.SpawnProtectionModule;
 import xyz.qincai.celeryutils.updatechecker.UpdateChecker;
 import xyz.qincai.celeryutils.database.DatabaseManager;
 import xyz.qincai.celeryutils.logging.NamespaceLogCleaner;
@@ -175,6 +176,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
         }
 
         loadVanillaTweaks();
+        loadSpawnProtection();
 
         if (getConfig().getBoolean("modules.essentials.enabled", false)) {
             CeleryModule utilityToolsModule = new EssentialsModule(this);
@@ -185,6 +187,11 @@ public class CeleryUtils extends JavaPlugin implements Listener {
                 getLogger().warning("✗ Failed to load module: " + utilityToolsModule.getName());
             }
         }
+    }
+
+    private void loadSpawnProtection() {
+        reloadModule("spawn-protection", getConfig().getBoolean("modules.spawn-protection.enabled"),
+                () -> new SpawnProtectionModule(this));
     }
 
     private void loadVanillaTweaks() {
@@ -428,6 +435,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             reloadModule("pvp-module", wantPvp, () -> new PvPModule(this));
             loadVanillaTweaks();
             reloadModule("essentials", wantUtilityTools, () -> new EssentialsModule(this));
+            loadSpawnProtection();
 
             CeleryModule utilModule = modules.get("essentials");
             if (utilModule instanceof EssentialsModule ucm) {

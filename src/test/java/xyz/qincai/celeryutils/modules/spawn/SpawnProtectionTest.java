@@ -1,12 +1,20 @@
-package xyz.qincai.celeryutils.modules.essentials;
+package xyz.qincai.celeryutils.modules.spawn;
 
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.damage.DamageSource;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.PigZombie;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.Villager;
 import org.bukkit.event.block.*;
+import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.world.SpawnChangeEvent;
@@ -32,7 +40,106 @@ class SpawnProtectionTest {
     @BeforeEach void setup() {
         when(world.getSpawnLocation()).thenReturn(new Location(world, -80, 65, -64));
         config.set("existing-blocks", List.of("-69 34 -48 GRAVEL"));
+        config.set("hostile-spawn-reasons", List.of("NATURAL", "SPAWNER"));
         protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+    }
+
+    @Test void hostileGenerationIsSeparateFromPortalTravelAndPassiveSpawns() {
+        var mob = mock(PigZombie.class);
+        var villager = mock(Villager.class);
+        var edge = new Location(world, -64, 100, -48);
+        when(mob.getWorld()).thenReturn(world);
+        when(mob.getLocation()).thenReturn(edge);
+        when(villager.getWorld()).thenReturn(world);
+        when(villager.getLocation()).thenReturn(edge);
+        for (var reason : List.of(SpawnReason.NATURAL, SpawnReason.NETHER_PORTAL, SpawnReason.SPAWNER)) {
+            var spawn = new CreatureSpawnEvent(mob, reason);
+            protection.spawn(spawn);
+            assertTrue(spawn.isCancelled());
+        }
+        var passive = new CreatureSpawnEvent(villager, SpawnReason.NATURAL);
+        protection.spawn(passive);
+        assertFalse(passive.isCancelled());
+        var converted = new CreatureSpawnEvent(mob, SpawnReason.PIGLIN_ZOMBIFIED);
+        protection.spawn(converted);
+        assertFalse(converted.isCancelled());
+        config.set("block-hostile-spawns", false);
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        var natural = new CreatureSpawnEvent(mob, SpawnReason.NATURAL);
+        var portal = new CreatureSpawnEvent(mob, SpawnReason.NETHER_PORTAL);
+        protection.spawn(natural);
+        protection.spawn(portal);
+        assertFalse(natural.isCancelled());
+        assertTrue(portal.isCancelled());
+        when(mob.getLocation()).thenReturn(new Location(world, -63, 100, -48));
+        var outside = new CreatureSpawnEvent(mob, SpawnReason.NETHER_PORTAL);
+        protection.spawn(outside);
+        assertFalse(outside.isCancelled());
+    }
+
+    @Test void spawnEggChecksApplyAcrossTheEdgeAndRespectConfiguredBypass() {
+        var outside = block(-63, 65, -64, Material.STONE);
+        var click = mock(PlayerInteractEvent.class);
+        when(click.getPlayer()).thenReturn(player);
+        when(click.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+        when(click.getClickedBlock()).thenReturn(outside);
+        when(click.getBlockFace()).thenReturn(BlockFace.WEST);
+        when(click.hasItem()).thenReturn(true);
+        when(click.getMaterial()).thenReturn(Material.ZOMBIFIED_PIGLIN_SPAWN_EGG);
+        protection.interact(click);
+        verify(click).setCancelled(true);
+        clearInvocations(click);
+        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        protection.interact(click);
+        verify(click, never()).setCancelled(true);
+        config.set("bypass-spawn-eggs", false);
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        protection.interact(click);
+        verify(click).setCancelled(true);
+    }
+
+    private void hit(Entity attacker, Entity direct, boolean blocked) {
+        var event = mock(EntityDamageEvent.class);
+        var source = mock(DamageSource.class);
+        when(event.getEntity()).thenReturn(player);
+        when(event.getDamageSource()).thenReturn(source);
+        when(source.getCausingEntity()).thenReturn(attacker);
+        when(source.getDirectEntity()).thenReturn(direct);
+        protection.damage(event);
+        verify(event, times(blocked ? 1 : 0)).setCancelled(true);
+    }
+
+    @Test void spawnStopsPvpBothWaysButNotMobsOrSelfDamage() {
+        var edge = new Location(world, -64, 60, -48);
+        var outside = new Location(world, -63, 60, -48);
+        var attacker = mock(Player.class);
+        var mob = mock(PigZombie.class);
+        var arrow = mock(Projectile.class);
+        when(player.getWorld()).thenReturn(world);
+        when(player.getLocation()).thenReturn(edge);
+        when(attacker.getLocation()).thenReturn(outside);
+        hit(attacker, attacker, true);
+        hit(attacker, arrow, true);
+        hit(mob, mob, false);
+        hit(mob, arrow, false);
+        hit(player, player, false);
+        when(player.getLocation()).thenReturn(outside);
+        hit(attacker, attacker, false);
+        when(arrow.getOrigin()).thenReturn(edge);
+        hit(attacker, arrow, true);
+        when(attacker.getLocation()).thenReturn(edge);
+        hit(attacker, attacker, true);
+        when(attacker.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        hit(attacker, attacker, false);
+        when(attacker.hasPermission("celeryutils.spawn.bypass")).thenReturn(false);
+        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        hit(attacker, arrow, false);
+        config.set("bypass-pvp", false);
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        hit(attacker, attacker, true);
+        config.set("block-pvp", false);
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        hit(attacker, attacker, false);
     }
 
     private Block block(int x, int y, int z, Material material) {
@@ -151,6 +258,7 @@ class SpawnProtectionTest {
     @Test void eatingDoesNotOpenProtectedContainersOrWarnThePlayer() {
         var chest = block(-80, 65, -64, Material.CHEST);
         var food = mock(Material.class);
+        when(food.name()).thenReturn("BREAD");
         when(food.isEdible()).thenReturn(true);
         var click = mock(PlayerInteractEvent.class);
         when(click.getPlayer()).thenReturn(player);

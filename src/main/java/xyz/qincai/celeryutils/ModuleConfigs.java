@@ -33,6 +33,24 @@ public final class ModuleConfigs {
         Path file = folder.resolve("config.yml");
         var old = load(file);
         var switches = defaults("config.yml");
+        var essentials = load(folder.resolve("modules/essentials/config.yml"));
+        var spawn = essentials.getConfigurationSection("spawn-protection");
+        if (spawn == null) spawn = old.getConfigurationSection("modules.essentials.spawn-protection");
+        if (spawn == null && old.getBoolean("modules.essentials.enabled")) spawn = new YamlConfiguration();
+        // Write the new file before removing the old section. A retry keeps the saved areas.
+        if (spawn != null && !Files.exists(folder.resolve("modules/spawn-protection/config.yml"))) {
+            var migrated = new YamlConfiguration();
+            migrated.set("overworld.enabled", spawn.getBoolean("enabled"));
+            for (String key : spawn.getKeys(true)) {
+                if (spawn.isConfigurationSection(key)) continue;
+                String prefix = switch (key) {
+                    case "enabled", "world", "radius", "center.x", "center.z", "existing-blocks" -> "overworld.";
+                    default -> "";
+                };
+                migrated.set(prefix + key, spawn.get(key));
+            }
+            prepareModule("spawn-protection", migrated);
+        }
         for (String name : switches.getConfigurationSection("modules").getKeys(false)) {
             prepareModule(name, old.getConfigurationSection("modules." + name));
         }
@@ -45,6 +63,11 @@ public final class ModuleConfigs {
         }
         inherit(old, switches, "modules.discord-sync.enabled", "modules.discord-link.enabled");
         inherit(old, switches, "modules.totemenhancements.enabled", "modules.vanilla-tweaks.totems");
+        if (!old.contains("modules.spawn-protection.enabled") && old.getBoolean("modules.essentials.enabled")) {
+            var areas = load(folder.resolve("modules/spawn-protection/config.yml"));
+            switches.set("modules.spawn-protection.enabled", areas.getBoolean("overworld.enabled")
+                    || areas.getBoolean("nether.enabled") || areas.getBoolean("end.enabled"));
+        }
         if (!old.getKeys(true).equals(switches.getKeys(true))) save(file, switches, "main");
     }
 
@@ -71,6 +94,10 @@ public final class ModuleConfigs {
                     upgrade = true;
                 }
             }
+        }
+        if (name.equals("essentials") && current.contains("spawn-protection")) {
+            current.set("spawn-protection", null);
+            upgrade = true;
         }
         if (!upgrade) return;
         // Never insert example permissions into an administrator's list of rules.

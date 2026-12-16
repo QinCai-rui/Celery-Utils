@@ -25,7 +25,6 @@ import xyz.qincai.celeryutils.command.KillAllCommand;
 import xyz.qincai.celeryutils.command.TempBanCommand;
 import xyz.qincai.celeryutils.command.TipsCommand;
 import xyz.qincai.celeryutils.modules.essentials.ResourcePackManager;
-import xyz.qincai.celeryutils.modules.essentials.SpawnProtection;
 
 import java.io.File;
 import java.io.IOException;
@@ -48,7 +47,6 @@ public class EssentialsModule implements CeleryModule, Listener {
     private CommandRegistrar registrar;
     private final Map<UUID, BukkitTask> tempbanTasks = new HashMap<>();
     private ResourcePackManager resourcePackManager;
-    private final List<SpawnProtection> spawnProtections = new ArrayList<>();
 
     private List<Component> motdComponents = Collections.emptyList();
     private int motdCurrentIndex;
@@ -77,16 +75,6 @@ public class EssentialsModule implements CeleryModule, Listener {
 
         PluginManager pluginManager = plugin.getServer().getPluginManager();
         pluginManager.registerEvents(this, plugin);
-        var settings = config.getConfigurationSection("spawn-protection");
-        if (settings != null) {
-            if (settings.getBoolean("enabled")) registerSpawnProtection(settings, settings, "primary", pluginManager);
-            for (String dimension : List.of("nether", "end")) {
-                var area = settings.getConfigurationSection(dimension);
-                if (area != null && area.getBoolean("enabled")) {
-                    registerSpawnProtection(settings, area, dimension, pluginManager);
-                }
-            }
-        }
 
         initializeMotd();
 
@@ -94,30 +82,6 @@ public class EssentialsModule implements CeleryModule, Listener {
         resourcePackManager.initialize();
 
         return true;
-    }
-
-    private void registerSpawnProtection(org.bukkit.configuration.ConfigurationSection rules,
-            org.bukkit.configuration.ConfigurationSection area, String defaultWorld, PluginManager manager) {
-        String name = area.getString("world", defaultWorld);
-        org.bukkit.World world;
-        if ("primary".equals(name)) world = Bukkit.getWorlds().isEmpty() ? null : Bukkit.getWorlds().getFirst();
-        else if (area != rules && ("nether".equals(name) || "end".equals(name))) {
-            var environment = "nether".equals(name) ? org.bukkit.World.Environment.NETHER : org.bukkit.World.Environment.THE_END;
-            world = Bukkit.getWorlds().stream().filter(w -> w.getEnvironment() == environment).findFirst().orElse(null);
-        } else world = Bukkit.getWorld(name);
-        if (world == null || area.getInt("radius", 16) < 0
-                || area.isSet("center.x") != area.isSet("center.z")
-                || spawnProtections.stream().anyMatch(p -> p.protects(world))) {
-            plugin.getLogger().severe("Spawn protection inactive for " + area.getCurrentPath()
-                    + ": check world, radius, center coordinates, and duplicate worlds.");
-            return;
-        }
-        if (Bukkit.getSpawnRadius() > 0 && world.getEnvironment() == org.bukkit.World.Environment.NORMAL) {
-            plugin.getLogger().warning("Vanilla protection can prevent block recovery. Set spawn-protection=0 in server.properties and restart.");
-        }
-        var protection = new SpawnProtection(world, rules, area, plugin.getLogger());
-        spawnProtections.add(protection);
-        manager.registerEvents(protection, plugin);
     }
 
     private void registerCommands() {
@@ -131,8 +95,6 @@ public class EssentialsModule implements CeleryModule, Listener {
     @Override
     public void disable() {
         HandlerList.unregisterAll(this);
-        spawnProtections.forEach(HandlerList::unregisterAll);
-        spawnProtections.clear();
         if (registrar != null) registrar.unregisterAll();
 
         for (BukkitTask task : tempbanTasks.values()) {

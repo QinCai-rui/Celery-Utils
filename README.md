@@ -23,26 +23,31 @@ The root file contains only switches. On upgrade, CeleryUtils backs up changed f
 | **Death Penalty**    | XP/money penalty on death             | Vault(*)  |
 | **PvP Module**       | Toggleable PvP with gear loadouts     | DB        |
 | **Vanilla Tweaks** | XP, discoveries, displays, player history and optional totems | — |
-| **Essentials**       | World spawn protection, /killall, /gm, /tempban, MOTD | — |
+| **Essentials**       | /killall, /gm, /tempban, MOTD | — |
+| **Spawn Protection** | Building, mob spawning, and PvP rules at spawn | — |
 | **AFK**              | Manual and automatic AFK protection   | —         |
 | **Nether Roof**      | Block Nether roof access at Y=128     | —         |
 | **Chunk Loader Guard** | Stop unattended portal loops       | —         |
 
 ### Protect world spawn
 
-1. Enable `modules.essentials.enabled` in the root config. In [Essentials settings](src/main/resources/modules/essentials/config.yml), set `spawn-protection.enabled: true`.
+1. Set `modules.spawn-protection.enabled: true` in the root config. Choose `overworld.enabled`, `nether.enabled`, and `end.enabled` in the [spawn protection settings](src/main/resources/modules/spawn-protection/config.yml).
 2. Set `spawn-protection=0` in `server.properties` and restart. Vanilla can reject mining before CeleryUtils sees the break. CeleryUtils never edits that file.
 3. Check spawn as a non-operator. The default radius of 16 covers a 33×33 square at every height. The square follows the world's spawn, not beds or a separate `/spawn` warp.
 
-Nether and End protection can be enabled independently with `spawn-protection.nether.enabled` and `spawn-protection.end.enabled`, even when the original `spawn-protection.enabled` is false. Each area selects a loaded `world`, `radius`, optional fixed `center.x` and `center.z`, and its own `existing-blocks`. The names `nether` and `end` select the first loaded world of that dimension; specify a different loaded world name if needed. A radius of 32 centered at X -8, Z -4 covers X -40 through 24 and Z -36 through 28, inclusively. Without a center the area follows that world's spawn. All areas share the other protection rules and bypass permission. The End arrival platform is allowed to regenerate, which can replace protected blocks in its footprint. Restart or reload the plugin after changing settings.
+On upgrade, CeleryUtils backs up the old settings and moves spawn protection out of Essentials. Each area has its own `world`, `radius`, optional `center.x` and `center.z`, and `existing-blocks`. The aliases `nether` and `end` select the first loaded world of that dimension. A radius of 32 centered at X -8, Z -4 covers X -40 through 24 and Z -36 through 28, inclusively. The End arrival platform can regenerate and replace protected blocks in its footprint. Reload the plugin after changing settings.
+
+All enabled areas share the same rules. `block-hostile-spawns` uses `hostile-spawn-reasons`. `block-portal-spawns` stops portals from generating zombified piglins. Existing mobs can still enter, use portals, and attack players. `block-spawn-eggs` restricts spawn eggs. `bypass-spawn-eggs` lets builders use them.
+
+`block-pvp` stops player damage if either player is inside spawn. With `bypass-pvp` enabled, both players can fight if either has `celeryutils.spawn.bypass`. Set `bypass-pvp: false` to apply the restriction to builders too.
 
 Enable protection before players build. Minecraft saves block states without placement history. Staff placements are protected. If `prevent-placement` is disabled, successful placements by players without bypass permission are recorded in each chunk and remain removable. Matching `existing-blocks` exceptions also remain removable. To restrict operators too, clear `bypass-permission`.
 
 Markers written by older versions did not distinguish staff from other players, so this version ignores them. Add verified old player builds to `existing-blocks` if they should remain removable.
 
-For an existing world, compare a copy with untouched terrain. Add verified exceptions under `spawn-protection.existing-blocks`, one string per block, such as `"-12 63 7 COBBLESTONE"`. The coordinates and material must both match. A different seed, generator, decoration order, or natural growth can produce differences unrelated to players. Review the list after moving spawn or editing the world offline.
+For an existing world, compare a copy with untouched terrain. Add verified exceptions under the area's `existing-blocks`, one string per block, such as `"-12 63 7 COBBLESTONE"`. The coordinates and material must both match. A different seed, generator, decoration order, or natural growth can produce differences unrelated to players. Review the list after moving spawn or editing the world offline.
 
-Falling blocks normally drop as items instead of settling. The dragon egg stays still when mined. Wooden doors and fence gates are usable. To allow other public facilities, add their materials to `usable-blocks`. Items cannot be used on those blocks, preventing edits such as stripping or dyeing. Protection does not restore missing terrain, prevent a wall outside the boundary, or stop commands and plugins that edit blocks without firing events. Check that players can walk out before opening an existing spawn.
+Falling blocks can settle inside spawn. Incoming blocks normally drop as items. The dragon egg stays still when mined. Wooden doors and fence gates are usable. To allow other public facilities, add their materials to `usable-blocks`. Protection does not restore missing terrain, prevent a wall outside the boundary, or stop commands and plugins that edit blocks without firing events. Check that players can walk out before opening an existing spawn.
 
 ### Switch from Vanilla Refresh to Vanilla Tweaks
 

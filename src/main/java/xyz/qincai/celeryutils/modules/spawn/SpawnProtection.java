@@ -1,4 +1,4 @@
-package xyz.qincai.celeryutils.modules.essentials;
+package xyz.qincai.celeryutils.modules.spawn;
 
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
@@ -10,19 +10,30 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.Directional;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.entity.Enemy;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
 import org.bukkit.event.*;
 import org.bukkit.event.block.*;
+import org.bukkit.event.entity.AreaEffectCloudApplyEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.event.entity.EntityCombustByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.PotionSplashEvent;
 import org.bukkit.event.player.*;
 import org.bukkit.event.world.PortalCreateEvent;
 import org.bukkit.event.world.SpawnChangeEvent;
 import org.bukkit.event.world.StructureGrowEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectTypeCategory;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.logging.Logger;
@@ -42,6 +53,8 @@ public final class SpawnProtection implements Listener {
     private int centerX, centerZ;
     private final String bypass, message;
     private final Set<String> exceptions, breakable, usable;
+    private final boolean hostileSpawns, portalSpawns, pvp, pvpBypass, spawnEggs, eggBypass;
+    private final Set<String> hostileReasons;
     private final boolean terrain, placement, pistons, fluids, dispensers, falling, entities,
             growth, fire, explosions, portals, interactions;
 
@@ -64,6 +77,13 @@ public final class SpawnProtection implements Listener {
         breakable = config.isList("always-breakable") ? Set.copyOf(config.getStringList("always-breakable"))
                 : Set.of("DRAGON_EGG");
         usable = Set.copyOf(config.getStringList("usable-blocks"));
+        hostileSpawns = config.getBoolean("block-hostile-spawns", true);
+        hostileReasons = Set.copyOf(config.getStringList("hostile-spawn-reasons"));
+        portalSpawns = config.getBoolean("block-portal-spawns", true);
+        pvp = config.getBoolean("block-pvp", true);
+        pvpBypass = config.getBoolean("bypass-pvp", true);
+        spawnEggs = config.getBoolean("block-spawn-eggs", true);
+        eggBypass = config.getBoolean("bypass-spawn-eggs", true);
         terrain = config.getBoolean("protect-terrain", true);
         placement = config.getBoolean("prevent-placement", true);
         pistons = config.getBoolean("block-pistons", true);
@@ -95,6 +115,69 @@ public final class SpawnProtection implements Listener {
 
     private boolean inside(Block b) {
         return b.getWorld() == world && inside(b.getX(), b.getZ());
+    }
+
+    private boolean inside(Location location) {
+        return location != null && location.getWorld() == world && inside(location.getBlockX(), location.getBlockZ());
+    }
+
+    @EventHandler(priority = HIGHEST, ignoreCancelled = true)
+    public void spawn(CreatureSpawnEvent event) {
+        if (!(event.getEntity() instanceof Enemy) || event.getEntity().getWorld() != world) return;
+        // Only intercept generation. Existing mobs can travel, transform and attack normally.
+        boolean block = switch (event.getSpawnReason()) {
+            case NETHER_PORTAL -> portalSpawns;
+            case DISPENSE_EGG -> spawnEggs;
+            default -> hostileSpawns && hostileReasons.contains(event.getSpawnReason().name());
+        };
+        if (block && inside(event.getLocation())) event.setCancelled(true);
+    }
+
+    private boolean protectedFight(Player attacker, Player target, Entity direct) {
+        if (attacker.equals(target)) return false;
+        if (!inside(target.getLocation()) && !inside(attacker.getLocation())
+                && !(direct instanceof Projectile projectile && inside(projectile.getOrigin()))) return false;
+        // Either participant can fight back. Bypass must not grant one-way immunity.
+        return !pvpBypass || !(authorized(attacker) || authorized(target));
+    }
+
+    @EventHandler(priority = HIGHEST, ignoreCancelled = true)
+    public void damage(EntityDamageEvent event) {
+        if (!pvp || !(event.getEntity() instanceof Player target) || target.getWorld() != world) return;
+        var source = event.getDamageSource();
+        if (source.getCausingEntity() instanceof Player attacker
+                && protectedFight(attacker, target, source.getDirectEntity())) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = HIGHEST, ignoreCancelled = true)
+    public void ignitePlayer(EntityCombustByEntityEvent event) {
+        if (!pvp || !(event.getEntity() instanceof Player target) || target.getWorld() != world) return;
+        Entity source = event.getCombuster();
+        Object owner = source instanceof Projectile projectile ? projectile.getShooter() : source;
+        if (owner instanceof Player attacker && protectedFight(attacker, target, source)) event.setCancelled(true);
+    }
+
+    private static boolean harmful(Collection<PotionEffect> effects) {
+        return effects.stream().anyMatch(effect -> effect.getType().getCategory() == PotionEffectTypeCategory.HARMFUL);
+    }
+
+    @EventHandler(priority = HIGHEST, ignoreCancelled = true)
+    public void splash(PotionSplashEvent event) {
+        var potion = event.getPotion();
+        if (!pvp || potion.getWorld() != world || !(potion.getShooter() instanceof Player attacker)
+                || !harmful(potion.getEffects())) return;
+        for (var entity : event.getAffectedEntities()) {
+            if (entity instanceof Player target && protectedFight(attacker, target, potion)) event.setIntensity(target, 0);
+        }
+    }
+
+    @EventHandler(priority = HIGHEST, ignoreCancelled = true)
+    public void cloud(AreaEffectCloudApplyEvent event) {
+        var cloud = event.getEntity();
+        if (!pvp || cloud.getWorld() != world || !(cloud.getSource() instanceof Player attacker)) return;
+        var base = cloud.getBasePotionType();
+        if (!harmful(cloud.getCustomEffects()) && (base == null || !harmful(base.getPotionEffects()))) return;
+        event.getAffectedEntities().removeIf(entity -> entity instanceof Player target && protectedFight(attacker, target, cloud));
     }
 
     private boolean inside(int x, int z) {
@@ -184,9 +267,15 @@ public final class SpawnProtection implements Listener {
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void interact(PlayerInteractEvent event) {
-        if (!interactions || event.getClickedBlock() == null) return;
+        if (event.getClickedBlock() == null) return;
         Block b = event.getClickedBlock();
-        if (!inside(b)) return;
+        if (event.getAction() == Action.RIGHT_CLICK_BLOCK && event.hasItem()
+                && event.getMaterial().name().endsWith("_SPAWN_EGG")
+                && (inside(b) || destination(b, event.getBlockFace()))) {
+            if (spawnEggs && !(eggBypass && authorized(event.getPlayer()))) event.setCancelled(true);
+            if (spawnEggs || !inside(b) || b.getType().isAir() || !b.getType().isInteractable()) return;
+        }
+        if (!interactions || !inside(b)) return;
         if (authorized(event.getPlayer())) return;
         boolean trample = event.getAction() == Action.PHYSICAL
                 && (b.getType() == Material.FARMLAND || b.getType() == Material.TURTLE_EGG);

@@ -3,56 +3,7 @@
 
 # NOTE: BUMP VERSION WHEN MAKING CHANGES TO THIS FILE
 # SERVER ADMIN: do not touch
-config-version: 12
-
-# Set spawn-protection=0 in server.properties and restart before enabling.
-spawn-protection:
-  enabled: false
-  # "primary" or a loaded world name. Follows that world's spawn, at every Y.
-  world: primary
-  # Inclusive square: 16 protects 33 x 33 blocks.
-  radius: 16
-  # Optional fixed center; omit both coordinates to follow world spawn.
-  # center: {x: 0, z: 0}
-  # These areas are independently enabled, and share the rules below. "nether" and
-  # "end" select the first loaded world of that dimension; use a world name instead.
-  nether:
-    enabled: false
-    world: nether
-    radius: 32
-    center: {x: -8, z: -4}
-    existing-blocks: []
-  end:
-    enabled: false
-    world: end
-    radius: 16
-    # Omit center to follow this world's spawn.
-    existing-blocks: []
-  # Includes manual growth, ignition and portal lighting. Blank restricts operators too.
-  bypass-permission: celeryutils.spawn.bypass
-  protect-terrain: true
-  prevent-placement: true
-  # Successful non-bypass placements are removable when placement is enabled.
-  # Staff placements are protected. Matching "x y z MATERIAL" exceptions remain removable.
-  existing-blocks: []
-  always-breakable: [DRAGON_EGG]
-  # These four guards stop movement across the boundary. Internal builds can run.
-  # Buckets still require bypass, and dragon eggs stay recoverable.
-  block-pistons: true
-  block-fluids: true
-  block-dispensers: true
-  block-falling-blocks: true
-  block-entity-changes: true
-  block-growth: true
-  block-fire: true
-  block-explosions: true
-  block-portal-creation: true
-  # Block right-click edits, such as stripping logs or making dirt paths.
-  block-interactions: true
-  # Wooden doors and fence gates are also usable. Items cannot be used on public blocks.
-  usable-blocks: [ENDER_CHEST, CRAFTING_TABLE]
-  # Plain action bar text. Empty disables it.
-  message: "World spawn is protected."
+config-version: 13
 
 gm:
   enabled: true

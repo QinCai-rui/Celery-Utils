@@ -63,6 +63,62 @@ class ModuleConfigsTest {
         }
     }
 
+    @Test void splitsSpawnRulesFromEssentialsAndKeepsIndependentSwitches() throws Exception {
+        Files.writeString(dir.resolve("config.yml"), "modules:\n  essentials:\n    enabled: true\n");
+        Files.createDirectories(dir.resolve("modules/essentials"));
+        String original = """
+                config-version: 11
+                gm:
+                  enabled: false
+                spawn-protection:
+                  enabled: true
+                  world: primary
+                  radius: 32
+                  existing-blocks: []
+                  nether:
+                    enabled: true
+                    center: {x: -8, z: -4}
+                    radius: 32
+                    existing-blocks: ['-8 65 -4 STONE']
+                  end:
+                    enabled: false
+                  bypass-permission: custom.spawn
+                  usable-blocks: []
+                """;
+        Files.writeString(dir.resolve("modules/essentials/config.yml"), original);
+        var configs = new ModuleConfigs(dir);
+        configs.prepare();
+        var root = read("config.yml");
+        assertTrue(root.getBoolean("modules.spawn-protection.enabled"));
+        var essentials = read("modules/essentials/config.yml");
+        assertFalse(essentials.contains("spawn-protection"));
+        assertFalse(essentials.getBoolean("gm.enabled", true));
+        var file = "modules/spawn-protection/config.yml";
+        var rules = read(file);
+        assertTrue(rules.getBoolean("overworld.enabled"));
+        assertEquals(32, rules.getInt("overworld.radius"));
+        assertFalse(rules.contains("overworld.center"));
+        assertTrue(rules.getBoolean("nether.enabled"));
+        assertEquals(-8, rules.getInt("nether.center.x"));
+        assertEquals(-4, rules.getInt("nether.center.z"));
+        assertEquals(List.of("-8 65 -4 STONE"), rules.getStringList("nether.existing-blocks"));
+        assertFalse(rules.getBoolean("end.enabled", true));
+        assertEquals("custom.spawn", rules.getString("bypass-permission"));
+        assertEquals(List.of(), rules.get("usable-blocks"));
+        assertTrue(rules.getBoolean("block-pvp"));
+        assertTrue(rules.getStringList("hostile-spawn-reasons").contains("NATURAL"));
+        root.set("modules.spawn-protection.enabled", false);
+        root.save(dir.resolve("config.yml").toFile());
+        configs.prepare();
+        assertFalse(read("config.yml").getBoolean("modules.spawn-protection.enabled"));
+        assertEquals(rules.saveToString(), read(file).saveToString());
+        try (var backups = Files.list(dir.resolve("backups"))) {
+            var saved = backups.filter(p -> p.getFileName().toString().startsWith("essentials-")).toList();
+            assertEquals(1, saved.size());
+            assertEquals(original, Files.readString(saved.getFirst()));
+        }
+    }
+
     @Test void invalidModuleDoesNotDestroyOldRoot() throws Exception {
         String original = "database:\n  type: MYSQL\n";
         Files.writeString(dir.resolve("config.yml"), original);

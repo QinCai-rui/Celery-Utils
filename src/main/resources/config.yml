@@ -21,6 +21,8 @@ modules:
     enabled: false
   essentials:
     enabled: false
+  spawn-protection:
+    enabled: false
   pvp-module:
     enabled: false
   vanilla-tweaks:
