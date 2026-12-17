@@ -4,6 +4,7 @@ config-version: 1
 # Inclusive squares at every height. Omit center to follow the world's spawn.
 # Use a loaded world name or the dimension aliases below.
 # existing-blocks entries are removable exceptions: "x y z MATERIAL".
+# Target rules apply in both directions and do not use movement lists or bypass permissions.
 overworld:
   enabled: true
   world: primary
@@ -11,6 +12,8 @@ overworld:
   existing-blocks: []
   prevent-mob-entry: []
   prevent-mob-exit: []
+  block-cross-boundary-player-targets: false
+  block-cross-boundary-mob-targets: false
 nether:
   enabled: false
   world: nether
@@ -19,6 +22,8 @@ nether:
   existing-blocks: []
   prevent-mob-entry: []
   prevent-mob-exit: []
+  block-cross-boundary-player-targets: false
+  block-cross-boundary-mob-targets: false
 end:
   enabled: false
   world: end
@@ -26,6 +31,8 @@ end:
   existing-blocks: []
   prevent-mob-entry: []
   prevent-mob-exit: []
+  block-cross-boundary-player-targets: false
+  block-cross-boundary-mob-targets: false
 
 # Shared rules. A blank permission removes bypass even for operators.
 bypass-permission: celeryutils.spawn.bypass

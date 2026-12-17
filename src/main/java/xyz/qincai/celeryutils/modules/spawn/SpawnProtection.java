@@ -15,6 +15,7 @@ import org.bukkit.entity.Enemy;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.Mob;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.event.*;
@@ -25,6 +26,7 @@ import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityCombustByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 import org.bukkit.event.entity.PotionSplashEvent;
 import org.bukkit.event.player.*;
 import org.bukkit.event.world.PortalCreateEvent;
@@ -34,6 +36,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectTypeCategory;
+import org.bukkit.util.BoundingBox;
 
 import java.util.Collection;
 import java.util.List;
@@ -58,6 +61,7 @@ public final class SpawnProtection implements Listener {
     private final boolean hostileSpawns, portalSpawns, pvp, pvpBypass, spawnEggs, eggBypass;
     private final Set<String> hostileReasons;
     private final Set<String> preventMobEntry, preventMobExit;
+    private final boolean blockPlayerTargets, blockMobTargets;
     private final boolean terrain, placement, pistons, fluids, dispensers, falling, entities,
             growth, fire, explosions, portals, interactions;
 
@@ -84,6 +88,8 @@ public final class SpawnProtection implements Listener {
         hostileReasons = Set.copyOf(config.getStringList("hostile-spawn-reasons"));
         preventMobEntry = Set.copyOf(area.getStringList("prevent-mob-entry"));
         preventMobExit = Set.copyOf(area.getStringList("prevent-mob-exit"));
+        blockPlayerTargets = area.getBoolean("block-cross-boundary-player-targets", false);
+        blockMobTargets = area.getBoolean("block-cross-boundary-mob-targets", false);
         portalSpawns = config.getBoolean("block-portal-spawns", true);
         pvp = config.getBoolean("block-pvp", true);
         pvpBypass = config.getBoolean("bypass-pvp", true);
@@ -105,6 +111,34 @@ public final class SpawnProtection implements Listener {
 
     public boolean protects(World candidate) {
         return world == candidate;
+    }
+
+    public boolean checksTargets() {
+        return blockPlayerTargets || blockMobTargets;
+    }
+
+    private boolean blockedTarget(Mob mob, LivingEntity target) {
+        if (target == null || !(target instanceof Player && blockPlayerTargets
+                || target instanceof Mob && blockMobTargets)) return false;
+        Location from = mob.getLocation(), to = target.getLocation();
+        return from != null && to != null && from.getWorld() == world && to.getWorld() == world
+                && inside(from) != inside(to);
+    }
+
+    @EventHandler(priority = HIGHEST, ignoreCancelled = true)
+    public void target(EntityTargetLivingEntityEvent event) {
+        if (event.getEntity() instanceof Mob mob && blockedTarget(mob, event.getTarget())) event.setCancelled(true);
+    }
+
+    /** Check loaded entities near the area, including targets acquired before a reload. */
+    public void clearCrossBoundaryTargets() {
+        if (!checksTargets()) return;
+        double extent = (double) radius + 129;
+        var bounds = new BoundingBox(centerX - extent, world.getMinHeight(), centerZ - extent,
+                centerX + extent, world.getMaxHeight(), centerZ + extent);
+        for (Entity entity : world.getNearbyEntities(bounds)) {
+            if (entity instanceof Mob mob && blockedTarget(mob, mob.getTarget())) mob.setTarget(null);
+        }
     }
 
     private void center() {
@@ -157,8 +191,15 @@ public final class SpawnProtection implements Listener {
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void damage(EntityDamageEvent event) {
-        if (!pvp || !(event.getEntity() instanceof Player target) || target.getWorld() != world) return;
         var source = event.getDamageSource();
+        if (source.getCausingEntity() instanceof Mob mob && event.getEntity() instanceof LivingEntity target
+                && (source.getDirectEntity() == mob || source.getDirectEntity() instanceof Projectile)
+                && target.equals(mob.getTarget()) && blockedTarget(mob, target)) {
+            event.setCancelled(true);
+            mob.setTarget(null);
+            return;
+        }
+        if (!pvp || !(event.getEntity() instanceof Player target) || target.getWorld() != world) return;
         if (source.getCausingEntity() instanceof Player attacker
                 && protectedFight(attacker, target, source.getDirectEntity())) event.setCancelled(true);
     }

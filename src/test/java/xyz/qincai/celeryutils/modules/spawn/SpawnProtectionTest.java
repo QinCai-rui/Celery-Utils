@@ -8,6 +8,8 @@ import org.bukkit.block.BlockState;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Mob;
+import org.bukkit.entity.Snowman;
 import org.bukkit.entity.PigZombie;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
@@ -16,6 +18,7 @@ import org.bukkit.event.block.*;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.world.SpawnChangeEvent;
@@ -102,6 +105,102 @@ class SpawnProtectionTest {
         assertFalse(otherEntry.isCancelled());
         assertTrue(otherExit.isCancelled());
         assertFalse(within.isCancelled());
+    }
+
+    @Test void targetRulesAreIndependentBidirectionalAndWorldSpecific() {
+        var mob = mock(Snowman.class);
+        var otherMob = mock(PigZombie.class);
+        var otherWorld = mock(World.class);
+        var inside = new Location(world, -64, 64, -64);
+        var outside = new Location(world, -63, 64, -64);
+        when(mob.getLocation()).thenReturn(inside);
+        when(player.getLocation()).thenReturn(outside);
+        when(otherMob.getLocation()).thenReturn(outside);
+        var playerEvent = new EntityTargetLivingEntityEvent(mob, player, org.bukkit.event.entity.EntityTargetEvent.TargetReason.CLOSEST_PLAYER);
+        protection.target(playerEvent);
+        assertFalse(playerEvent.isCancelled());
+        config.set("block-cross-boundary-player-targets", true);
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        protection.target(playerEvent);
+        assertTrue(playerEvent.isCancelled());
+        when(mob.getLocation()).thenReturn(outside);
+        when(player.getLocation()).thenReturn(inside);
+        var reversePlayer = new EntityTargetLivingEntityEvent(mob, player, org.bukkit.event.entity.EntityTargetEvent.TargetReason.CLOSEST_PLAYER);
+        protection.target(reversePlayer);
+        assertTrue(reversePlayer.isCancelled());
+        when(mob.getLocation()).thenReturn(inside);
+        when(player.getLocation()).thenReturn(outside);
+        var mobEvent = new EntityTargetLivingEntityEvent(mob, otherMob, org.bukkit.event.entity.EntityTargetEvent.TargetReason.CLOSEST_ENTITY);
+        protection.target(mobEvent);
+        assertFalse(mobEvent.isCancelled());
+        config.set("block-cross-boundary-player-targets", false);
+        config.set("block-cross-boundary-mob-targets", true);
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        var reverse = new EntityTargetLivingEntityEvent(otherMob, mob, org.bukkit.event.entity.EntityTargetEvent.TargetReason.CLOSEST_ENTITY);
+        protection.target(mobEvent);
+        protection.target(reverse);
+        assertTrue(mobEvent.isCancelled());
+        assertTrue(reverse.isCancelled());
+        var allowedPlayer = new EntityTargetLivingEntityEvent(mob, player, org.bukkit.event.entity.EntityTargetEvent.TargetReason.CLOSEST_PLAYER);
+        protection.target(allowedPlayer);
+        assertFalse(allowedPlayer.isCancelled());
+        when(otherMob.getLocation()).thenReturn(new Location(world, -65, 64, -64));
+        var sameSide = new EntityTargetLivingEntityEvent(mob, otherMob, org.bukkit.event.entity.EntityTargetEvent.TargetReason.CLOSEST_ENTITY);
+        protection.target(sameSide);
+        assertFalse(sameSide.isCancelled());
+        when(mob.getLocation()).thenReturn(outside);
+        when(otherMob.getLocation()).thenReturn(new Location(world, -62, 64, -64));
+        protection.target(sameSide);
+        assertFalse(sameSide.isCancelled());
+        when(otherMob.getLocation()).thenReturn(new Location(otherWorld, -64, 64, -64));
+        protection.target(sameSide);
+        assertFalse(sameSide.isCancelled());
+    }
+
+    @Test void periodicCheckClearsStaleTargetsAndPreservesSameSide() {
+        config.set("block-cross-boundary-player-targets", true);
+        config.set("block-cross-boundary-mob-targets", true);
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        var insideMob = mock(Snowman.class);
+        var outsideMob = mock(Mob.class);
+        var sameSideMob = mock(Mob.class);
+        var inside = new Location(world, -64, 64, -64);
+        var outside = new Location(world, -63, 64, -64);
+        when(insideMob.getLocation()).thenReturn(inside);
+        when(outsideMob.getLocation()).thenReturn(outside);
+        when(sameSideMob.getLocation()).thenReturn(inside);
+        when(player.getLocation()).thenReturn(inside);
+        when(insideMob.getTarget()).thenReturn(outsideMob);
+        when(outsideMob.getTarget()).thenReturn(player);
+        when(sameSideMob.getTarget()).thenReturn(player);
+        when(world.getNearbyEntities(any(org.bukkit.util.BoundingBox.class)))
+                .thenReturn(List.of(insideMob, outsideMob, sameSideMob));
+        when(world.getMinHeight()).thenReturn(-64);
+        when(world.getMaxHeight()).thenReturn(320);
+        protection.clearCrossBoundaryTargets();
+        verify(insideMob).setTarget(null);
+        verify(outsideMob).setTarget(null);
+        verify(sameSideMob, never()).setTarget(null);
+        config.set("block-cross-boundary-player-targets", false);
+        config.set("block-cross-boundary-mob-targets", false);
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        clearInvocations(world);
+        protection.clearCrossBoundaryTargets();
+        verify(world, never()).getNearbyEntities(any(org.bukkit.util.BoundingBox.class));
+    }
+
+    @Test void staleTargetDamageIsBlockedButUnrelatedDamageIsNot() {
+        config.set("block-cross-boundary-player-targets", true);
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        var mob = mock(Snowman.class);
+        when(mob.getLocation()).thenReturn(new Location(world, -64, 64, -64));
+        when(player.getLocation()).thenReturn(new Location(world, -63, 64, -64));
+        when(player.getWorld()).thenReturn(world);
+        when(mob.getTarget()).thenReturn(player);
+        hit(mob, mob, true);
+        verify(mob).setTarget(null);
+        when(mob.getTarget()).thenReturn(null);
+        hit(mob, mob, false);
     }
 
     @Test void spawnEggChecksApplyAcrossTheEdgeAndRespectConfiguredBypass() {

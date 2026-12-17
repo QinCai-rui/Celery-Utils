@@ -3,6 +3,7 @@ package xyz.qincai.celeryutils.modules;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.event.HandlerList;
+import org.bukkit.scheduler.BukkitTask;
 import xyz.qincai.celeryutils.CeleryUtils;
 import xyz.qincai.celeryutils.ModuleConfigs;
 import xyz.qincai.celeryutils.api.CeleryModule;
@@ -14,6 +15,7 @@ import java.util.List;
 public final class SpawnProtectionModule implements CeleryModule {
     private final CeleryUtils plugin;
     private final List<SpawnProtection> areas = new ArrayList<>();
+    private BukkitTask targetCheck;
 
     public SpawnProtectionModule(CeleryUtils plugin) {
         this.plugin = plugin;
@@ -42,6 +44,10 @@ public final class SpawnProtectionModule implements CeleryModule {
             areas.add(new SpawnProtection(world, rules, area, plugin.getLogger()));
         }
         areas.forEach(listener -> Bukkit.getPluginManager().registerEvents(listener, plugin));
+        if (areas.stream().anyMatch(SpawnProtection::checksTargets)) {
+            targetCheck = Bukkit.getScheduler().runTaskTimer(plugin,
+                    () -> areas.forEach(SpawnProtection::clearCrossBoundaryTargets), 1L, 20L);
+        }
         return true;
     }
 
@@ -53,6 +59,10 @@ public final class SpawnProtectionModule implements CeleryModule {
     }
 
     @Override public void disable() {
+        if (targetCheck != null) {
+            targetCheck.cancel();
+            targetCheck = null;
+        }
         areas.forEach(HandlerList::unregisterAll);
         areas.clear();
     }
