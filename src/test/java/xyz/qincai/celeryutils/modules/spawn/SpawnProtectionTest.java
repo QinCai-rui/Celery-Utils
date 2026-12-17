@@ -196,6 +196,41 @@ class SpawnProtectionTest {
         checkUse(chest, false);
     }
 
+    private void checkMiningClick(Block block, boolean denied) {
+        var click = mock(PlayerInteractEvent.class);
+        when(click.getPlayer()).thenReturn(player);
+        when(click.getAction()).thenReturn(Action.LEFT_CLICK_BLOCK);
+        when(click.getClickedBlock()).thenReturn(block);
+        protection.interact(click);
+        verify(click, times(denied ? 1 : 0)).setCancelled(true);
+        verify(player, times(denied ? 1 : 0)).sendBlockChange(block.getLocation(), block.getBlockData());
+        clearInvocations(player);
+        assertEquals(denied, protectedFromMining(block));
+    }
+
+    @Test void earlyMiningMatchesBreakProtectionAndCorrectsTheClient() {
+        var stone = block(-80, 65, -64, Material.STONE);
+        var chunk = mock(Chunk.class);
+        var data = mock(PersistentDataContainer.class);
+        when(stone.getChunk()).thenReturn(chunk);
+        when(chunk.getPersistentDataContainer()).thenReturn(data);
+        when(stone.getLocation()).thenReturn(new Location(world, -80, 65, -64));
+        when(stone.getBlockData()).thenReturn(mock(org.bukkit.block.data.BlockData.class));
+        checkMiningClick(stone, true);
+        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        checkMiningClick(stone, false);
+        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(false);
+        when(data.get(any(), eq(PersistentDataType.STRING))).thenReturn("STONE");
+        checkMiningClick(stone, false);
+        when(data.get(any(), eq(PersistentDataType.STRING))).thenReturn(null);
+        checkMiningClick(block(-69, 34, -48, Material.GRAVEL), false);
+        checkMiningClick(block(-80, 65, -64, Material.DRAGON_EGG), false);
+        checkMiningClick(block(-63, 65, -64, Material.STONE), false);
+        config.set("protect-terrain", false);
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        checkMiningClick(stone, false);
+    }
+
     @Test void oldWorldExceptionIsSpecificToPositionAndMaterial() {
         var b = block(-69, 34, -48, Material.GRAVEL);
         assertFalse(protectedFromMining(b));
@@ -324,7 +359,7 @@ class SpawnProtectionTest {
         verify(multi).setCancelled(true);
     }
 
-    @Test void placementAcrossBoundaryCorrectsBothBlocksAndEndsOnlyActiveRun() {
+    @Test void placementAcrossBoundaryCorrectsBothBlocks() {
         var clicked = block(-63, 65, -64, Material.STONE);
         var target = block(-64, 65, -64, Material.AIR);
         when(clicked.getRelative(BlockFace.WEST)).thenReturn(target);
@@ -336,7 +371,6 @@ class SpawnProtectionTest {
         when(target.getLocation()).thenReturn(targetLocation);
         when(clicked.getBlockData()).thenReturn(clickedData);
         when(target.getBlockData()).thenReturn(targetData);
-        when(player.getScoreboardTags()).thenReturn(java.util.Set.of("fe.running", "fe.safe", "fe.portal"));
         var click = mock(PlayerInteractEvent.class);
         when(click.getPlayer()).thenReturn(player);
         when(click.getClickedBlock()).thenReturn(clicked);
@@ -353,8 +387,6 @@ class SpawnProtectionTest {
         verify(click).setCancelled(true);
         verify(player).sendBlockChange(clickedLocation, clickedData);
         verify(player).sendBlockChange(targetLocation, targetData);
-        for (String tag : List.of("fe.running", "fe.safe", "fe.portal")) verify(player).removeScoreboardTag(tag);
-        verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
     }
 
     @Test void replaceableTargetRespectsPlacementSettingAndBypass() {
@@ -387,7 +419,7 @@ class SpawnProtectionTest {
         verify(click, never()).setCancelled(true);
     }
 
-    @Test void publicFacilitiesAndFoodDoNotEndRuns() {
+    @Test void publicFacilitiesAndFoodRemainUsable() {
         config.set("usable-blocks", List.of("CRAFTING_TABLE", "ENDER_CHEST"));
         protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
         for (Material type : List.of(Material.CRAFTING_TABLE, Material.ENDER_CHEST)) {
@@ -422,7 +454,6 @@ class SpawnProtectionTest {
         when(click.getMaterial()).thenReturn(carrot);
         protection.interact(click);
         verify(click).setUseItemInHand(org.bukkit.event.Event.Result.ALLOW);
-        verify(player, never()).removeScoreboardTag(anyString());
     }
 
     @Test void fallbackCorrectsReplacedStatesInsteadOfTentativeBlocks() {
@@ -446,7 +477,6 @@ class SpawnProtectionTest {
         verify(player).sendBlockChange(firstLocation, firstData);
         verify(player).sendBlockChange(secondLocation, secondData);
         verify(placed, never()).getBlockData();
-        verify(player, never()).removeScoreboardTag(anyString());
     }
 
     @Test void onlyBuildersCanGrowTreesIgniteAndLightPortals() {

@@ -219,12 +219,13 @@ public final class SpawnProtection implements Listener {
         return type.equals(b.getChunk().getPersistentDataContainer().get(key(b), PersistentDataType.STRING));
     }
 
+    private boolean protectedTerrain(Block b) {
+        return terrain && inside(b) && !breakable.contains(b.getType().name()) && !playerPlaced(b);
+    }
+
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void mine(BlockBreakEvent event) {
-        Block b = event.getBlock();
-        if (terrain && inside(b) && !breakable.contains(b.getType().name()) && !playerPlaced(b)) {
-            deny(event, event.getPlayer());
-        }
+        if (protectedTerrain(event.getBlock())) deny(event, event.getPlayer());
     }
 
     @EventHandler(priority = MONITOR, ignoreCancelled = true)
@@ -248,7 +249,6 @@ public final class SpawnProtection implements Listener {
                     || event instanceof BlockMultiPlaceEvent multi && multi.getReplacedBlockStates().stream()
                     .anyMatch(state -> against.equals(state.getBlock())));
             if (against != null && !replaced) correct(player, against);
-            stopParkour(player);
         }
     }
 
@@ -258,14 +258,6 @@ public final class SpawnProtection implements Listener {
 
     private void correct(Player player, BlockState state) {
         if (state != null) player.sendBlockChange(state.getLocation(), state.getBlockData());
-    }
-
-    private void stopParkour(Player player) {
-        if (!player.getScoreboardTags().contains("fe.running")) return;
-        player.removeScoreboardTag("fe.running");
-        player.removeScoreboardTag("fe.safe");
-        player.removeScoreboardTag("fe.portal");
-        player.sendMessage(Component.text("Your parkour attempt ended because block placement is not allowed."));
     }
 
     @EventHandler(priority = MONITOR, ignoreCancelled = true)
@@ -296,6 +288,13 @@ public final class SpawnProtection implements Listener {
     public void interact(PlayerInteractEvent event) {
         if (event.getClickedBlock() == null) return;
         Block b = event.getClickedBlock();
+        if (event.getAction() == Action.LEFT_CLICK_BLOCK) {
+            if (!authorized(event.getPlayer()) && protectedTerrain(b)) {
+                deny(event, event.getPlayer());
+                correct(event.getPlayer(), b);
+            }
+            return;
+        }
         if (event.getAction() == Action.RIGHT_CLICK_BLOCK && event.hasItem()
                 && event.getMaterial().name().endsWith("_SPAWN_EGG")
                 && (inside(b) || destination(b, event.getBlockFace()))) {
@@ -312,7 +311,6 @@ public final class SpawnProtection implements Listener {
                 deny(event, event.getPlayer());
                 correct(event.getPlayer(), b);
                 if (!target.equals(b)) correct(event.getPlayer(), target);
-                stopParkour(event.getPlayer());
                 return;
             }
         }
