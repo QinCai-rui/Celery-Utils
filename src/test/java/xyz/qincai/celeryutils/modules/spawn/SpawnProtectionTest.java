@@ -324,6 +324,131 @@ class SpawnProtectionTest {
         verify(multi).setCancelled(true);
     }
 
+    @Test void placementAcrossBoundaryCorrectsBothBlocksAndEndsOnlyActiveRun() {
+        var clicked = block(-63, 65, -64, Material.STONE);
+        var target = block(-64, 65, -64, Material.AIR);
+        when(clicked.getRelative(BlockFace.WEST)).thenReturn(target);
+        var clickedData = mock(org.bukkit.block.data.BlockData.class);
+        var targetData = mock(org.bukkit.block.data.BlockData.class);
+        var clickedLocation = new Location(world, -63, 65, -64);
+        var targetLocation = new Location(world, -64, 65, -64);
+        when(clicked.getLocation()).thenReturn(clickedLocation);
+        when(target.getLocation()).thenReturn(targetLocation);
+        when(clicked.getBlockData()).thenReturn(clickedData);
+        when(target.getBlockData()).thenReturn(targetData);
+        when(player.getScoreboardTags()).thenReturn(java.util.Set.of("fe.running", "fe.safe", "fe.portal"));
+        var click = mock(PlayerInteractEvent.class);
+        when(click.getPlayer()).thenReturn(player);
+        when(click.getClickedBlock()).thenReturn(clicked);
+        when(click.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+        when(click.getBlockFace()).thenReturn(BlockFace.WEST);
+        when(click.hasItem()).thenReturn(true);
+        var held = mock(Material.class);
+        when(held.isBlock()).thenReturn(true);
+        when(held.name()).thenReturn("STONE");
+        when(click.getMaterial()).thenReturn(held);
+        var solid = mock(Material.class);
+        when(clicked.getType()).thenReturn(solid);
+        protection.interact(click);
+        verify(click).setCancelled(true);
+        verify(player).sendBlockChange(clickedLocation, clickedData);
+        verify(player).sendBlockChange(targetLocation, targetData);
+        for (String tag : List.of("fe.running", "fe.safe", "fe.portal")) verify(player).removeScoreboardTag(tag);
+        verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
+    }
+
+    @Test void replaceableTargetRespectsPlacementSettingAndBypass() {
+        var target = block(-80, 65, -64, Material.TALL_GRASS);
+        when(target.isReplaceable()).thenReturn(true);
+        var click = mock(PlayerInteractEvent.class);
+        when(click.getPlayer()).thenReturn(player);
+        when(click.getClickedBlock()).thenReturn(target);
+        when(click.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+        when(click.hasItem()).thenReturn(true);
+        var held = mock(Material.class);
+        when(held.isBlock()).thenReturn(true);
+        when(held.name()).thenReturn("STONE");
+        when(click.getMaterial()).thenReturn(held);
+        var grass = mock(Material.class);
+        when(grass.name()).thenReturn("TALL_GRASS");
+        when(target.getType()).thenReturn(grass);
+        protection.interact(click);
+        verify(click).setCancelled(true);
+        verify(target, never()).getRelative(any(BlockFace.class));
+        clearInvocations(click);
+        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        protection.interact(click);
+        verify(click, never()).setCancelled(true);
+        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(false);
+        config.set("prevent-placement", false);
+        config.set("block-interactions", false);
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        protection.interact(click);
+        verify(click, never()).setCancelled(true);
+    }
+
+    @Test void publicFacilitiesAndFoodDoNotEndRuns() {
+        config.set("usable-blocks", List.of("CRAFTING_TABLE", "ENDER_CHEST"));
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        for (Material type : List.of(Material.CRAFTING_TABLE, Material.ENDER_CHEST)) {
+            var click = mock(PlayerInteractEvent.class);
+            when(click.getPlayer()).thenReturn(player);
+            var facility = block(-80, 65, -64, type);
+            var facilityType = mock(Material.class);
+            when(facilityType.name()).thenReturn(type.name());
+            when(facilityType.isInteractable()).thenReturn(true);
+            when(facility.getType()).thenReturn(facilityType);
+            when(click.getClickedBlock()).thenReturn(facility);
+            when(click.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+            when(click.hasItem()).thenReturn(true);
+            var held = mock(Material.class);
+            when(held.isBlock()).thenReturn(true);
+            when(held.name()).thenReturn("STONE");
+            when(click.getMaterial()).thenReturn(held);
+            protection.interact(click);
+            verify(click, never()).setCancelled(true);
+            verify(click).setUseItemInHand(org.bukkit.event.Event.Result.DENY);
+        }
+        var click = mock(PlayerInteractEvent.class);
+        when(click.getPlayer()).thenReturn(player);
+        var farmland = block(-80, 65, -64, Material.FARMLAND);
+        when(click.getClickedBlock()).thenReturn(farmland);
+        when(click.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+        when(click.hasItem()).thenReturn(true);
+        var carrot = mock(Material.class);
+        when(carrot.name()).thenReturn("CARROT");
+        when(carrot.isBlock()).thenReturn(true);
+        when(carrot.isEdible()).thenReturn(true);
+        when(click.getMaterial()).thenReturn(carrot);
+        protection.interact(click);
+        verify(click).setUseItemInHand(org.bukkit.event.Event.Result.ALLOW);
+        verify(player, never()).removeScoreboardTag(anyString());
+    }
+
+    @Test void fallbackCorrectsReplacedStatesInsteadOfTentativeBlocks() {
+        var placed = block(-80, 65, -64, Material.RED_BED);
+        var first = mock(BlockState.class);
+        var second = mock(BlockState.class);
+        var firstLocation = new Location(world, -80, 65, -64);
+        var secondLocation = new Location(world, -79, 65, -64);
+        var firstData = mock(org.bukkit.block.data.BlockData.class);
+        var secondData = mock(org.bukkit.block.data.BlockData.class);
+        when(first.getLocation()).thenReturn(firstLocation);
+        when(second.getLocation()).thenReturn(secondLocation);
+        when(first.getBlockData()).thenReturn(firstData);
+        when(second.getBlockData()).thenReturn(secondData);
+        var event = mock(BlockMultiPlaceEvent.class);
+        when(event.getBlockPlaced()).thenReturn(placed);
+        when(event.getPlayer()).thenReturn(player);
+        when(event.getReplacedBlockStates()).thenReturn(List.of(first, second));
+        protection.place(event);
+        verify(event).setCancelled(true);
+        verify(player).sendBlockChange(firstLocation, firstData);
+        verify(player).sendBlockChange(secondLocation, secondData);
+        verify(placed, never()).getBlockData();
+        verify(player, never()).removeScoreboardTag(anyString());
+    }
+
     @Test void onlyBuildersCanGrowTreesIgniteAndLightPortals() {
         var sapling = block(-80, 65, -64, Material.OAK_SAPLING);
         var state = mock(BlockState.class);

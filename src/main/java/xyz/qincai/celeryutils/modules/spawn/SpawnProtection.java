@@ -237,8 +237,35 @@ public final class SpawnProtection implements Listener {
     public void place(BlockPlaceEvent event) {
         if (placement && (inside(event.getBlockPlaced())
                 || event instanceof BlockMultiPlaceEvent multi && touches(multi.getReplacedBlockStates()))) {
-            deny(event, event.getPlayer());
+            Player player = event.getPlayer();
+            if (authorized(player)) return;
+            deny(event, player);
+            if (event instanceof BlockMultiPlaceEvent multi) {
+                for (BlockState state : multi.getReplacedBlockStates()) correct(player, state);
+            } else correct(player, event.getBlockReplacedState());
+            Block against = event.getBlockAgainst();
+            boolean replaced = against != null && (against.equals(event.getBlockPlaced())
+                    || event instanceof BlockMultiPlaceEvent multi && multi.getReplacedBlockStates().stream()
+                    .anyMatch(state -> against.equals(state.getBlock())));
+            if (against != null && !replaced) correct(player, against);
+            stopParkour(player);
         }
+    }
+
+    private void correct(Player player, Block block) {
+        player.sendBlockChange(block.getLocation(), block.getBlockData());
+    }
+
+    private void correct(Player player, BlockState state) {
+        if (state != null) player.sendBlockChange(state.getLocation(), state.getBlockData());
+    }
+
+    private void stopParkour(Player player) {
+        if (!player.getScoreboardTags().contains("fe.running")) return;
+        player.removeScoreboardTag("fe.running");
+        player.removeScoreboardTag("fe.safe");
+        player.removeScoreboardTag("fe.portal");
+        player.sendMessage(Component.text("Your parkour attempt ended because block placement is not allowed."));
     }
 
     @EventHandler(priority = MONITOR, ignoreCancelled = true)
@@ -275,13 +302,25 @@ public final class SpawnProtection implements Listener {
             if (spawnEggs && !(eggBypass && authorized(event.getPlayer()))) event.setCancelled(true);
             if (spawnEggs || !inside(b) || b.getType().isAir() || !b.getType().isInteractable()) return;
         }
+        if (event.getAction() == Action.RIGHT_CLICK_BLOCK && event.hasItem() && placement
+                && !authorized(event.getPlayer()) && event.getMaterial().isBlock()
+                && !event.getMaterial().isEdible() && event.useItemInHand() != Event.Result.DENY
+                && (event.getPlayer().isSneaking() || !b.getType().isInteractable()
+                    && !(inside(b) && interactions && publicBlock(b)))) {
+            Block target = b.isReplaceable() ? b : b.getRelative(event.getBlockFace());
+            if (inside(target)) {
+                deny(event, event.getPlayer());
+                correct(event.getPlayer(), b);
+                if (!target.equals(b)) correct(event.getPlayer(), target);
+                stopParkour(event.getPlayer());
+                return;
+            }
+        }
         if (!interactions || !inside(b)) return;
         if (authorized(event.getPlayer())) return;
         boolean trample = event.getAction() == Action.PHYSICAL
                 && (b.getType() == Material.FARMLAND || b.getType() == Material.TURTLE_EGG);
-        String type = b.getType().name();
-        boolean publicBlock = usable.contains(type) || type.endsWith("_FENCE_GATE")
-                || type.endsWith("_DOOR") && !type.equals("IRON_DOOR");
+        boolean publicBlock = publicBlock(b);
         if (event.getAction() == Action.RIGHT_CLICK_BLOCK && event.hasItem() && event.getMaterial().isEdible()
                 && (!publicBlock || event.getPlayer().isSneaking())) {
             // Let the client continue to eating without using the block or planting the food.
@@ -295,6 +334,12 @@ public final class SpawnProtection implements Listener {
             // Open the facility but do not let an item alter it (axes, dyes, spawn eggs, etc.).
             event.setUseItemInHand(Event.Result.DENY);
         }
+    }
+
+    private boolean publicBlock(Block block) {
+        String type = block.getType().name();
+        return usable.contains(type) || type.endsWith("_FENCE_GATE")
+                || type.endsWith("_DOOR") && !type.equals("IRON_DOOR");
     }
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
