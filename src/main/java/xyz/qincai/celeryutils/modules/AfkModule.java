@@ -33,6 +33,7 @@ import java.util.stream.Collectors;
 
 public final class AfkModule implements CeleryModule, Listener {
     private final Plugin plugin;
+    private final CollisionControl collisions;
     private final LongSupplier clock;
     private final Map<UUID, Session> sessions = new HashMap<>();
     private final List<Command> commands = new ArrayList<>();
@@ -47,7 +48,6 @@ public final class AfkModule implements CeleryModule, Listener {
 
     private static final class Session {
         long active, since = -1, lastManual = -1, nextTargetScan;
-        boolean collidable;
         float yaw, pitch;
         boolean sampled;
 
@@ -66,12 +66,21 @@ public final class AfkModule implements CeleryModule, Listener {
     }
 
     public AfkModule(Plugin plugin) {
-        this(plugin, System::currentTimeMillis);
+        this(plugin, System::currentTimeMillis, new CollisionControl());
     }
 
     AfkModule(Plugin plugin, LongSupplier clock) {
+        this(plugin, clock, new CollisionControl());
+    }
+
+    public AfkModule(Plugin plugin, CollisionControl collisions) {
+        this(plugin, System::currentTimeMillis, collisions);
+    }
+
+    private AfkModule(Plugin plugin, LongSupplier clock, CollisionControl collisions) {
         this.plugin = plugin;
         this.clock = clock;
+        this.collisions = collisions;
         loadSettings();
     }
 
@@ -229,8 +238,7 @@ public final class AfkModule implements CeleryModule, Listener {
 
     private void apply(Player p, Session s) {
         if (preventCollisions) {
-            s.collidable = p.isCollidable();
-            p.setCollidable(false);
+            collisions.acquire(p, this);
         }
         if (config.getBoolean("tab-prefix-enabled", true)) {
             s.previousName = p.playerListName();
@@ -246,7 +254,7 @@ public final class AfkModule implements CeleryModule, Listener {
     }
 
     private void restore(Player p, Session s) {
-        if (preventCollisions) p.setCollidable(s.collidable);
+        if (preventCollisions) collisions.release(p, this);
         if (s.markedName != null && s.markedName.equals(p.playerListName())) p.playerListName(s.previousName);
         s.markedName = null;
         if (config.getBoolean("title-enabled", true)) p.clearTitle();

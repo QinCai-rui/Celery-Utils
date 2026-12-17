@@ -26,6 +26,7 @@ The root file contains only switches. On upgrade, CeleryUtils backs up changed f
 | **Essentials**       | /killall, /gm, /tempban, MOTD | — |
 | **Spawn Protection** | Building, mob spawning, and PvP rules at spawn | — |
 | **AFK**              | Manual and automatic AFK protection   | —         |
+| **Areas**            | Disable pushing and fall damage in configured cuboids | PlaceholderAPI (optional) |
 | **Nether Roof**      | Block Nether roof access at Y=128     | —         |
 | **Chunk Loader Guard** | Stop unattended portal loops       | —         |
 
@@ -99,6 +100,18 @@ Disabling the entire module ends protection.
   `manual-cooldown-seconds: 0` removes the cooldown.
 - `messages` contains plain text. Use `{seconds}` in the cooldown message and
   `{player}` in announcements. Title, tab prefix, broadcasts and logging are optional.
+
+### Areas
+
+Enable `modules.areas.enabled` and configure cuboids in `modules/areas/config.yml`.
+Bounds are inclusive block coordinates. Use a world name or `primary`, `nether`,
+or `end`. Each area can disable player pushing and fall damage independently.
+Overlapping areas combine their rules. Reload with `/cu reload`.
+
+Disabling pushing also disables collision with other entities. If PlaceholderAPI
+is installed, `%celeryutils_no_push%` returns `true` while the player is in an
+area that disables pushing and `false` otherwise. A proxy or scoreboard plugin
+may also need its own collision rule.
 
 ### Chunk loader guard
 

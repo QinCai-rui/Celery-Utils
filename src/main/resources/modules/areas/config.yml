@@ -1,0 +1,13 @@
+# Bounds are inclusive block coordinates. Rules combine across overlapping areas.
+# World can be a Bukkit world name, primary, nether, or end.
+# Example:
+# areas:
+#   lobby:
+#     world: world
+#     min: {x: -10, y: 60, z: -10}
+#     max: {x: 10, y: 80, z: 10}
+#     disable-player-pushing: true
+#     disable-fall-damage: false
+# Disabling collision also prevents collision with other entities.
+config-version: 1
+areas: {}

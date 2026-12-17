@@ -11,6 +11,8 @@ import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import xyz.qincai.celeryutils.api.CeleryModule;
 import xyz.qincai.celeryutils.modules.AfkModule;
+import xyz.qincai.celeryutils.modules.AreasModule;
+import xyz.qincai.celeryutils.modules.CollisionControl;
 import xyz.qincai.celeryutils.modules.ChunkLoaderModule;
 import xyz.qincai.celeryutils.modules.DiscordLinkModule;
 import xyz.qincai.celeryutils.modules.DiscordSrvWhitelist;
@@ -32,6 +34,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.io.File;
 import java.util.logging.Level;
 
@@ -42,6 +47,9 @@ public class CeleryUtils extends JavaPlugin implements Listener {
 
     private static CeleryUtils instance;
     private final Map<String, CeleryModule> modules = new HashMap<>();
+    private final CollisionControl collisions = new CollisionControl();
+    private final Set<UUID> noPushPlayers = ConcurrentHashMap.newKeySet();
+    private CeleryPlaceholderExpansion placeholderExpansion;
     private UpdateChecker updateChecker;
     private DatabaseManager databaseManager;
     private volatile DiscordSrvWhitelist discordSrvWhitelist;
@@ -69,6 +77,10 @@ public class CeleryUtils extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
 
         initializeModules();
+        if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+            placeholderExpansion = new CeleryPlaceholderExpansion(noPushPlayers, getDescription().getVersion());
+            if (!placeholderExpansion.register()) getLogger().warning("Could not register PlaceholderAPI expansion");
+        }
 
         getLogger().info("CeleryUtils enabled successfully!");
     }
@@ -85,6 +97,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (placeholderExpansion != null) placeholderExpansion.unregister();
         if (namespaceLogCleaner != null) {
             namespaceLogCleaner.uninstall();
             namespaceLogCleaner = null;
@@ -120,7 +133,8 @@ public class CeleryUtils extends JavaPlugin implements Listener {
     }
 
     private void initializeModules() {
-        reloadModule("afk", getConfig().getBoolean("modules.afk.enabled"), () -> new AfkModule(this));
+        reloadModule("afk", getConfig().getBoolean("modules.afk.enabled"), () -> new AfkModule(this, collisions));
+        loadAreas();
         loadChunkLoaderGuard();
         loadNetherRoof();
         if (isModuleEnabled("modules.discord-link.enabled", "modules.discord-sync.enabled")) {
@@ -182,6 +196,11 @@ public class CeleryUtils extends JavaPlugin implements Listener {
     private void loadSpawnProtection() {
         reloadModule("spawn-protection", getConfig().getBoolean("modules.spawn-protection.enabled"),
                 () -> new SpawnProtectionModule(this));
+    }
+
+    private void loadAreas() {
+        reloadModule("areas", getConfig().getBoolean("modules.areas.enabled"),
+                () -> new AreasModule(this, collisions, noPushPlayers));
     }
 
     private void loadVanillaTweaks() {
@@ -417,7 +436,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             if (wantAfk && getModule("afk") instanceof AfkModule afk) {
                 afk.reloadSettings(getServer().getOnlinePlayers());
             } else {
-                reloadModule("afk", wantAfk, () -> new AfkModule(this));
+                reloadModule("afk", wantAfk, () -> new AfkModule(this, collisions));
             }
             loadChunkLoaderGuard();
             loadNetherRoof();
@@ -425,6 +444,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             loadVanillaTweaks();
             reloadModule("essentials", wantUtilityTools, () -> new EssentialsModule(this));
             loadSpawnProtection();
+            loadAreas();
 
             CeleryModule utilModule = modules.get("essentials");
             if (utilModule instanceof EssentialsModule ucm) {

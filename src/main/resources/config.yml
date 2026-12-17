@@ -8,6 +8,8 @@ update-checker:
 modules:
   afk:
     enabled: false
+  areas:
+    enabled: false
   # Run the link and unlink console hooks described in the README.
   discordsrv-whitelist:
     enabled: false
