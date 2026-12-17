@@ -19,6 +19,23 @@ class ModuleConfigsTest {
         return config;
     }
 
+    @Test void upgradesSpawnDamageOptionsWithoutLosingAreaSettings() throws Exception {
+        Files.createDirectories(dir.resolve("modules/spawn-protection"));
+        Files.writeString(dir.resolve("modules/spawn-protection/config.yml"),
+                "config-version: 1\noverworld:\n  radius: 27\n  block-internal-player-mob-damage: false\n  block-mob-portal-travel: false\nnether:\n  enabled: true\n");
+        new ModuleConfigs(dir).prepare();
+        var rules = read("modules/spawn-protection/config.yml");
+        assertEquals(2, rules.getInt("config-version"));
+        assertEquals(27, rules.getInt("overworld.radius"));
+        assertFalse(rules.getBoolean("overworld.block-internal-player-mob-damage", true));
+        assertFalse(rules.getBoolean("overworld.block-mob-portal-travel", true));
+        for (var area : List.of("overworld", "nether", "end")) {
+            if (!area.equals("overworld")) assertTrue(rules.getBoolean(area + ".block-mob-portal-travel"));
+            assertTrue(rules.getBoolean(area + ".block-cross-boundary-player-mob-damage"));
+            if (!area.equals("overworld")) assertTrue(rules.getBoolean(area + ".block-internal-player-mob-damage"));
+        }
+    }
+
     @Test void migratesOnceAndKeepsTypedSettings() throws Exception {
         String original = """
                 config-version: 15

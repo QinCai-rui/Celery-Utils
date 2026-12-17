@@ -38,9 +38,11 @@ The root file contains only switches. On upgrade, CeleryUtils backs up changed f
 
 On upgrade, CeleryUtils backs up the old settings and moves spawn protection out of Essentials. Each area has its own `world`, `radius`, optional `center.x` and `center.z`, and `existing-blocks`. The aliases `nether` and `end` select the first loaded world of that dimension. A radius of 32 centered at X -8, Z -4 covers X -40 through 24 and Z -36 through 28, inclusively. The End arrival platform can regenerate and replace protected blocks in its footprint. Reload the plugin after changing settings.
 
-All enabled areas share the same rules. `block-hostile-spawns` uses `hostile-spawn-reasons`. `block-portal-spawns` stops portals from generating zombified piglins. Existing mobs can still enter, use portals, and attack players. `block-spawn-eggs` restricts spawn eggs. `bypass-spawn-eggs` lets builders use them.
+The shared `block-hostile-spawns` rule uses `hostile-spawn-reasons`. `block-portal-spawns` stops portals from generating zombified piglins. Per-area `block-mob-portal-travel` blocks mobs from entering portals inside protected bounds and arriving at protected portals; it defaults to true. Players, items and other non-mobs can still travel. Per-area movement and target rules can also restrict existing mobs. `block-spawn-eggs` restricts spawn eggs. `bypass-spawn-eggs` lets builders use them.
 
 `block-pvp` stops player damage if either player is inside spawn. With `bypass-pvp` enabled, both players can fight if either has `celeryutils.spawn.bypass`. Set `bypass-pvp: false` to apply the restriction to builders too.
+
+Each area's `block-cross-boundary-player-mob-damage` prevents players damaging mobs across its boundary in either direction. `block-internal-player-mob-damage` prevents damage when both are inside. Both default to true, apply independently of PvP and have no permission bypass. Projectile attacks use the launch position; harmful potions and player-caused ignition are also restricted. Lingering potion clouds retain the launch position when available, otherwise use the cloud position. Attacks wholly outside remain allowed.
 
 Enable protection before players build. Minecraft saves block states without placement history. Staff placements are protected. If `prevent-placement` is disabled, successful placements by players without bypass permission are recorded in each chunk and remain removable. Matching `existing-blocks` exceptions also remain removable. To restrict operators too, clear `bypass-permission`.
 

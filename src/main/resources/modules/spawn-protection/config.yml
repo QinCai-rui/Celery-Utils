@@ -1,38 +1,50 @@
 # Enable modules.spawn-protection.enabled in config.yml. Set spawn-protection=0 in server.properties.
-config-version: 1
+config-version: 2
 
 # Inclusive squares at every height. Omit center to follow the world's spawn.
 # Use a loaded world name or the dimension aliases below.
 # existing-blocks entries are removable exceptions: "x y z MATERIAL".
 # Target rules apply in both directions and do not use movement lists or bypass permissions.
+# Mob portal travel is blocked at protected entrances and destinations.
+# Player-to-mob damage rules are independent of PvP and have no bypass.
+# Cross-boundary covers both directions; internal covers attacks with both positions inside.
 overworld:
   enabled: true
   world: primary
   radius: 16
   existing-blocks: []
+  block-mob-portal-travel: true
   prevent-mob-entry: []
   prevent-mob-exit: []
   block-cross-boundary-player-targets: false
   block-cross-boundary-mob-targets: false
+  block-cross-boundary-player-mob-damage: true
+  block-internal-player-mob-damage: true
 nether:
   enabled: false
   world: nether
   radius: 32
   # center: {x: -8, z: -4}
   existing-blocks: []
+  block-mob-portal-travel: true
   prevent-mob-entry: []
   prevent-mob-exit: []
   block-cross-boundary-player-targets: false
   block-cross-boundary-mob-targets: false
+  block-cross-boundary-player-mob-damage: true
+  block-internal-player-mob-damage: true
 end:
   enabled: false
   world: end
   radius: 16
   existing-blocks: []
+  block-mob-portal-travel: true
   prevent-mob-entry: []
   prevent-mob-exit: []
   block-cross-boundary-player-targets: false
   block-cross-boundary-mob-targets: false
+  block-cross-boundary-player-mob-damage: true
+  block-internal-player-mob-damage: true
 
 # Shared rules. A blank permission removes bypass even for operators.
 bypass-permission: celeryutils.spawn.bypass
@@ -46,7 +58,7 @@ bypass-spawn-eggs: true
 # These are Bukkit CreatureSpawnEvent reasons.
 block-hostile-spawns: true
 hostile-spawn-reasons: [NATURAL, CHUNK_GEN, JOCKEY, SPAWNER, TRIAL_SPAWNER, REINFORCEMENTS, PATROL, RAID, VILLAGE_INVASION, TRAP, SILVERFISH_BLOCK, ENDER_PEARL, SLIME_SPLIT, SPELL]
-# Stops portal-generated zombified piglins without stopping portal travel.
+# Stops portal-generated zombified piglins independently of portal travel.
 block-portal-spawns: true
 
 protect-terrain: true

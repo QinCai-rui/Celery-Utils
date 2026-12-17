@@ -18,6 +18,9 @@ import org.bukkit.event.block.*;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityPortalEnterEvent;
+import org.bukkit.event.entity.EntityPortalEvent;
+import org.bukkit.event.entity.EntityTeleportEvent;
 import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -46,6 +49,76 @@ class SpawnProtectionTest {
         config.set("existing-blocks", List.of("-69 34 -48 GRAVEL"));
         config.set("hostile-spawn-reasons", List.of("NATURAL", "SPAWNER"));
         protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+    }
+
+    @Test void mobPortalsProtectEntrancesAndResolvedArrivals() {
+        var mob = mock(Mob.class);
+        var otherWorld = mock(World.class);
+        var edge = new Location(world, -64, 80, -64);
+        var outside = new Location(world, -63, 80, -64);
+        var remote = new Location(otherWorld, -64, 80, -64);
+        try (var bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getCurrentTick).thenReturn(10);
+            for (var type : PortalType.values()) {
+                var entry = new EntityPortalEnterEvent(mob, edge, type);
+                protection.mobPortalEnter(entry);
+                assertTrue(entry.isCancelled());
+                var outsideEntry = new EntityPortalEnterEvent(mob, outside, type);
+                protection.mobPortalEnter(outsideEntry);
+                assertFalse(outsideEntry.isCancelled());
+            }
+            var initial = new EntityPortalEvent(mob, remote, outside);
+            protection.mobPortal(initial);
+            assertFalse(initial.isCancelled());
+            var arrival = new EntityTeleportEvent(mob, remote, edge);
+            protection.mobPortalTeleport(arrival);
+            assertTrue(arrival.isCancelled());
+            var unrelated = new EntityTeleportEvent(mob, remote, edge);
+            protection.mobPortalTeleport(unrelated);
+            assertFalse(unrelated.isCancelled());
+            protection.mobPortal(new EntityPortalEvent(mob, remote, edge));
+            var outsideArrival = new EntityTeleportEvent(mob, remote, outside);
+            protection.mobPortalTeleport(outsideArrival);
+            assertFalse(outsideArrival.isCancelled());
+            protection.mobPortal(new EntityPortalEvent(mob, outside, edge));
+            var differentWorld = new EntityTeleportEvent(mob, outside, remote);
+            protection.mobPortalTeleport(differentWorld);
+            assertFalse(differentWorld.isCancelled());
+            protection.mobPortalEnter(new EntityPortalEnterEvent(mob, remote, PortalType.END_GATEWAY));
+            var gateway = new EntityTeleportEvent(mob, remote, edge);
+            protection.mobPortalTeleport(gateway);
+            assertTrue(gateway.isCancelled());
+            protection.mobPortal(new EntityPortalEvent(mob, remote, edge));
+            bukkit.when(Bukkit::getCurrentTick).thenReturn(11);
+            var later = new EntityTeleportEvent(mob, remote, edge);
+            protection.mobPortalTeleport(later);
+            assertFalse(later.isCancelled());
+        }
+    }
+
+    @Test void mobPortalRuleCanBeDisabledAndDoesNotAffectOtherEntities() {
+        var mob = mock(Mob.class);
+        var item = mock(org.bukkit.entity.Item.class);
+        var edge = new Location(world, -64, 80, -64);
+        var outside = new Location(world, -63, 80, -64);
+        for (var entity : List.of(item, player)) {
+            var entry = new EntityPortalEnterEvent(entity, edge, PortalType.NETHER);
+            protection.mobPortalEnter(entry);
+            assertFalse(entry.isCancelled());
+            protection.mobPortal(new EntityPortalEvent(entity, outside, edge));
+            var arrival = new EntityTeleportEvent(entity, outside, edge);
+            protection.mobPortalTeleport(arrival);
+            assertFalse(arrival.isCancelled());
+        }
+        config.set("block-mob-portal-travel", false);
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        var entry = new EntityPortalEnterEvent(mob, edge, PortalType.NETHER);
+        protection.mobPortalEnter(entry);
+        assertFalse(entry.isCancelled());
+        protection.mobPortal(new EntityPortalEvent(mob, outside, edge));
+        var arrival = new EntityTeleportEvent(mob, outside, edge);
+        protection.mobPortalTeleport(arrival);
+        assertFalse(arrival.isCancelled());
     }
 
     @Test void hostileGenerationIsSeparateFromPortalTravelAndPassiveSpawns() {
@@ -233,6 +306,109 @@ class SpawnProtectionTest {
         when(source.getDirectEntity()).thenReturn(direct);
         protection.damage(event);
         verify(event, times(blocked ? 1 : 0)).setCancelled(true);
+    }
+
+    private void mobHit(Player attacker, Mob mob, Entity direct, boolean blocked) {
+        var event = mock(EntityDamageEvent.class);
+        var source = mock(DamageSource.class);
+        when(event.getEntity()).thenReturn(mob);
+        when(event.getDamageSource()).thenReturn(source);
+        when(source.getCausingEntity()).thenReturn(attacker);
+        when(source.getDirectEntity()).thenReturn(direct);
+        protection.damage(event);
+        verify(event, times(blocked ? 1 : 0)).setCancelled(true);
+    }
+
+    @Test void playerMobDamageRulesAreIndependentAndUseInclusiveWorldBounds() {
+        var mob = mock(Mob.class);
+        var inside = new Location(world, -64, 64, -64);
+        var outside = new Location(world, -63, 64, -64);
+        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        config.set("block-pvp", false);
+        for (boolean cross : List.of(false, true)) for (boolean internal : List.of(false, true)) {
+            config.set("block-cross-boundary-player-mob-damage", cross);
+            config.set("block-internal-player-mob-damage", internal);
+            protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+            when(player.getLocation()).thenReturn(inside); when(mob.getLocation()).thenReturn(outside);
+            mobHit(player, mob, player, cross);
+            when(player.getLocation()).thenReturn(outside); when(mob.getLocation()).thenReturn(inside);
+            mobHit(player, mob, player, cross);
+            when(player.getLocation()).thenReturn(inside);
+            mobHit(player, mob, player, internal);
+            when(player.getLocation()).thenReturn(outside); when(mob.getLocation()).thenReturn(outside);
+            mobHit(player, mob, player, false);
+            when(mob.getLocation()).thenReturn(new Location(mock(World.class), -64, 64, -64));
+            mobHit(player, mob, player, false);
+        }
+    }
+
+    @Test void projectilesUseLaunchPositionEvenAfterPlayerMoves() {
+        var mob = mock(Mob.class);
+        var arrow = mock(Projectile.class);
+        var inside = new Location(world, -64, 64, -64);
+        var outside = new Location(world, -63, 64, -64);
+        when(player.getLocation()).thenReturn(outside);
+        when(mob.getLocation()).thenReturn(outside);
+        when(arrow.getOrigin()).thenReturn(inside);
+        mobHit(player, mob, arrow, true);
+        when(player.getLocation()).thenReturn(inside);
+        when(mob.getLocation()).thenReturn(inside);
+        when(arrow.getOrigin()).thenReturn(outside);
+        mobHit(player, mob, arrow, true);
+        when(arrow.getOrigin()).thenReturn(inside);
+        mobHit(player, mob, arrow, true);
+        config.set("block-internal-player-mob-damage", false);
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        mobHit(player, mob, arrow, false);
+    }
+
+    @Test void playerIgnitionFollowsMobRulesWithoutAffectingOtherIgnition() {
+        var mob = mock(Mob.class);
+        var arrow = mock(Projectile.class);
+        when(player.getLocation()).thenReturn(new Location(world, -63, 64, -64));
+        when(mob.getLocation()).thenReturn(new Location(world, -63, 64, -64));
+        when(arrow.getShooter()).thenReturn(player);
+        when(arrow.getOrigin()).thenReturn(new Location(world, -64, 64, -64));
+        var event = mock(org.bukkit.event.entity.EntityCombustByEntityEvent.class);
+        when(event.getCombuster()).thenReturn(arrow); when(event.getEntity()).thenReturn(mob);
+        protection.ignitePlayer(event);
+        verify(event).setCancelled(true);
+        clearInvocations(event);
+        when(arrow.getShooter()).thenReturn(null);
+        protection.ignitePlayer(event);
+        verify(event, never()).setCancelled(true);
+    }
+
+    @Test void harmlessPotionIsAllowedAndCloudDamageUsesStoredLaunchPosition() {
+        var mob = mock(Mob.class);
+        var outside = new Location(world, -63, 64, -64);
+        var inside = new Location(world, -64, 64, -64);
+        when(player.getLocation()).thenReturn(outside);
+        when(mob.getLocation()).thenReturn(outside);
+        var potion = mock(org.bukkit.entity.ThrownPotion.class);
+        when(potion.getWorld()).thenReturn(world);
+        when(potion.getShooter()).thenReturn(player);
+        when(potion.getOrigin()).thenReturn(inside);
+        when(potion.getEffects()).thenReturn(List.of());
+        var splash = mock(org.bukkit.event.entity.PotionSplashEvent.class);
+        when(splash.getPotion()).thenReturn(potion);
+        when(splash.getAffectedEntities()).thenReturn(List.of(mob));
+        protection.splash(splash);
+        verify(splash, never()).setIntensity(any(), anyDouble());
+
+        var cloud = mock(org.bukkit.entity.AreaEffectCloud.class);
+        var data = mock(PersistentDataContainer.class);
+        var values = new java.util.HashMap<NamespacedKey, Integer>();
+        when(cloud.getPersistentDataContainer()).thenReturn(data);
+        doAnswer(i -> values.put(i.getArgument(0), i.getArgument(2))).when(data)
+                .set(any(), eq(PersistentDataType.INTEGER), anyInt());
+        when(data.get(any(), eq(PersistentDataType.INTEGER))).thenAnswer(i -> values.get(i.getArgument(0)));
+        var create = mock(org.bukkit.event.entity.LingeringPotionSplashEvent.class);
+        when(create.getEntity()).thenReturn(potion);
+        when(create.getAreaEffectCloud()).thenReturn(cloud);
+        protection.rememberCloudOrigin(create);
+        when(cloud.getWorld()).thenReturn(world);
+        mobHit(player, mob, cloud, true);
     }
 
     @Test void spawnStopsPvpBothWaysButNotMobsOrSelfDamage() {

@@ -2,7 +2,9 @@ package xyz.qincai.celeryutils.modules.spawn;
 
 import io.papermc.paper.event.entity.EntityMoveEvent;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.PortalType;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
@@ -12,6 +14,7 @@ import org.bukkit.block.BlockState;
 import org.bukkit.block.data.Directional;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Enemy;
+import org.bukkit.entity.AreaEffectCloud;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.Mob;
@@ -26,8 +29,12 @@ import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityCombustByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityPortalEnterEvent;
+import org.bukkit.event.entity.EntityPortalEvent;
+import org.bukkit.event.entity.EntityTeleportEvent;
 import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 import org.bukkit.event.entity.PotionSplashEvent;
+import org.bukkit.event.entity.LingeringPotionSplashEvent;
 import org.bukkit.event.player.*;
 import org.bukkit.event.world.PortalCreateEvent;
 import org.bukkit.event.world.SpawnChangeEvent;
@@ -40,6 +47,8 @@ import org.bukkit.util.BoundingBox;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.Set;
 import java.util.logging.Logger;
 
@@ -49,6 +58,8 @@ import static org.bukkit.event.EventPriority.MONITOR;
 /** Protect the original world, storing only exceptions in the chunks that own them. */
 public final class SpawnProtection implements Listener {
     private static final NamespacedKey INTERNAL_FALL = new NamespacedKey("celeryutils", "spawn_fall");
+    private static final NamespacedKey CLOUD_ORIGIN_X = new NamespacedKey("celeryutils", "spawn_cloud_origin_x");
+    private static final NamespacedKey CLOUD_ORIGIN_Z = new NamespacedKey("celeryutils", "spawn_cloud_origin_z");
     private Block fertilized;
     private long fertilizedTick;
     private final World world;
@@ -61,7 +72,9 @@ public final class SpawnProtection implements Listener {
     private final boolean hostileSpawns, portalSpawns, pvp, pvpBypass, spawnEggs, eggBypass;
     private final Set<String> hostileReasons;
     private final Set<String> preventMobEntry, preventMobExit;
-    private final boolean blockPlayerTargets, blockMobTargets;
+    private final boolean blockPlayerTargets, blockMobTargets, blockMobPortalTravel;
+    private final Map<Entity, Integer> portalAttempts = new WeakHashMap<>();
+    private final boolean blockCrossPlayerMobDamage, blockInternalPlayerMobDamage;
     private final boolean terrain, placement, pistons, fluids, dispensers, falling, entities,
             growth, fire, explosions, portals, interactions;
 
@@ -88,8 +101,11 @@ public final class SpawnProtection implements Listener {
         hostileReasons = Set.copyOf(config.getStringList("hostile-spawn-reasons"));
         preventMobEntry = Set.copyOf(area.getStringList("prevent-mob-entry"));
         preventMobExit = Set.copyOf(area.getStringList("prevent-mob-exit"));
+        blockMobPortalTravel = area.getBoolean("block-mob-portal-travel", true);
         blockPlayerTargets = area.getBoolean("block-cross-boundary-player-targets", false);
         blockMobTargets = area.getBoolean("block-cross-boundary-mob-targets", false);
+        blockCrossPlayerMobDamage = area.getBoolean("block-cross-boundary-player-mob-damage", true);
+        blockInternalPlayerMobDamage = area.getBoolean("block-internal-player-mob-damage", true);
         portalSpawns = config.getBoolean("block-portal-spawns", true);
         pvp = config.getBoolean("block-pvp", true);
         pvpBypass = config.getBoolean("bypass-pvp", true);
@@ -170,6 +186,30 @@ public final class SpawnProtection implements Listener {
     }
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
+    public void mobPortalEnter(EntityPortalEnterEvent event) {
+        if (!blockMobPortalTravel || !(event.getEntity() instanceof Mob)) return;
+        if (inside(event.getLocation())) event.setCancelled(true);
+        // Gateways can teleport directly without an EntityPortalEvent.
+        else if (event.getPortalType() == PortalType.END_GATEWAY)
+            portalAttempts.put(event.getEntity(), Bukkit.getCurrentTick());
+    }
+
+    @EventHandler(priority = HIGHEST, ignoreCancelled = true)
+    public void mobPortal(EntityPortalEvent event) {
+        if (blockMobPortalTravel && event.getEntity() instanceof Mob)
+            portalAttempts.put(event.getEntity(), Bukkit.getCurrentTick());
+    }
+
+    @EventHandler(priority = HIGHEST)
+    public void mobPortalTeleport(EntityTeleportEvent event) {
+        if (!blockMobPortalTravel || !(event.getEntity() instanceof Mob)
+                || event instanceof EntityPortalEvent) return;
+        Integer tick = portalAttempts.remove(event.getEntity());
+        if (!event.isCancelled() && tick != null && tick == Bukkit.getCurrentTick() && inside(event.getTo()))
+            event.setCancelled(true);
+    }
+
+    @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void spawn(CreatureSpawnEvent event) {
         if (!(event.getEntity() instanceof Enemy) || event.getEntity().getWorld() != world) return;
         // Only intercept generation. Existing mobs can travel, transform and attack normally.
@@ -189,9 +229,35 @@ public final class SpawnProtection implements Listener {
         return !pvpBypass || !(authorized(attacker) || authorized(target));
     }
 
+    private Location attackOrigin(Player attacker, Entity direct) {
+        if (direct instanceof Projectile projectile) {
+            Location origin = projectile.getOrigin();
+            if (origin != null) return origin;
+        } else if (direct instanceof AreaEffectCloud cloud) {
+            var data = cloud.getPersistentDataContainer();
+            Integer x = data.get(CLOUD_ORIGIN_X, PersistentDataType.INTEGER);
+            Integer z = data.get(CLOUD_ORIGIN_Z, PersistentDataType.INTEGER);
+            if (x != null && z != null) return new Location(cloud.getWorld(), x, 0, z);
+            return cloud.getLocation();
+        }
+        return attacker.getLocation();
+    }
+
+    private boolean protectedMob(Player attacker, Mob mob, Entity direct) {
+        Location from = attackOrigin(attacker, direct), to = mob.getLocation();
+        if (from == null || to == null || from.getWorld() != world || to.getWorld() != world) return false;
+        boolean fromInside = inside(from), toInside = inside(to);
+        return fromInside != toInside ? blockCrossPlayerMobDamage : fromInside && blockInternalPlayerMobDamage;
+    }
+
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void damage(EntityDamageEvent event) {
         var source = event.getDamageSource();
+        if (event.getEntity() instanceof Mob target && source.getCausingEntity() instanceof Player attacker
+                && protectedMob(attacker, target, source.getDirectEntity())) {
+            event.setCancelled(true);
+            return;
+        }
         if (source.getCausingEntity() instanceof Mob mob && event.getEntity() instanceof LivingEntity target
                 && (source.getDirectEntity() == mob || source.getDirectEntity() instanceof Projectile)
                 && target.equals(mob.getTarget()) && blockedTarget(mob, target)) {
@@ -206,10 +272,12 @@ public final class SpawnProtection implements Listener {
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void ignitePlayer(EntityCombustByEntityEvent event) {
-        if (!pvp || !(event.getEntity() instanceof Player target) || target.getWorld() != world) return;
         Entity source = event.getCombuster();
         Object owner = source instanceof Projectile projectile ? projectile.getShooter() : source;
-        if (owner instanceof Player attacker && protectedFight(attacker, target, source)) event.setCancelled(true);
+        if (!(owner instanceof Player attacker)) return;
+        if (event.getEntity() instanceof Mob mob && protectedMob(attacker, mob, source)
+                || pvp && event.getEntity() instanceof Player target && target.getWorld() == world
+                && protectedFight(attacker, target, source)) event.setCancelled(true);
     }
 
     private static boolean harmful(Collection<PotionEffect> effects) {
@@ -219,20 +287,32 @@ public final class SpawnProtection implements Listener {
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void splash(PotionSplashEvent event) {
         var potion = event.getPotion();
-        if (!pvp || potion.getWorld() != world || !(potion.getShooter() instanceof Player attacker)
+        if (potion.getWorld() != world || !(potion.getShooter() instanceof Player attacker)
                 || !harmful(potion.getEffects())) return;
         for (var entity : event.getAffectedEntities()) {
-            if (entity instanceof Player target && protectedFight(attacker, target, potion)) event.setIntensity(target, 0);
+            if (entity instanceof Mob mob && protectedMob(attacker, mob, potion)
+                    || pvp && entity instanceof Player target && protectedFight(attacker, target, potion)) event.setIntensity(entity, 0);
         }
+    }
+
+    @EventHandler(priority = MONITOR, ignoreCancelled = true)
+    public void rememberCloudOrigin(LingeringPotionSplashEvent event) {
+        var potion = event.getEntity();
+        Location origin = potion.getOrigin();
+        if (!(potion.getShooter() instanceof Player) || origin == null || origin.getWorld() != world) return;
+        var data = event.getAreaEffectCloud().getPersistentDataContainer();
+        data.set(CLOUD_ORIGIN_X, PersistentDataType.INTEGER, origin.getBlockX());
+        data.set(CLOUD_ORIGIN_Z, PersistentDataType.INTEGER, origin.getBlockZ());
     }
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)
     public void cloud(AreaEffectCloudApplyEvent event) {
         var cloud = event.getEntity();
-        if (!pvp || cloud.getWorld() != world || !(cloud.getSource() instanceof Player attacker)) return;
+        if (cloud.getWorld() != world || !(cloud.getSource() instanceof Player attacker)) return;
         var base = cloud.getBasePotionType();
         if (!harmful(cloud.getCustomEffects()) && (base == null || !harmful(base.getPotionEffects()))) return;
-        event.getAffectedEntities().removeIf(entity -> entity instanceof Player target && protectedFight(attacker, target, cloud));
+        event.getAffectedEntities().removeIf(entity -> entity instanceof Mob mob && protectedMob(attacker, mob, cloud)
+                || pvp && entity instanceof Player target && protectedFight(attacker, target, cloud));
     }
 
     private boolean inside(int x, int z) {
