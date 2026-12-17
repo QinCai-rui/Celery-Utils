@@ -1,6 +1,20 @@
 package xyz.qincai.celeryutils.modules;
 
 import org.bukkit.GameMode;
+import org.bukkit.Material;
+import org.bukkit.block.Campfire;
+import org.bukkit.entity.Boat;
+import org.bukkit.entity.AbstractHorse;
+import org.bukkit.entity.Entity;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerInteractAtEntityEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.CampfireRecipe;
+import org.bukkit.inventory.Recipe;
+import org.bukkit.inventory.RecipeChoice;
+import java.util.List;
+import java.util.Set;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.NamespacedKey;
@@ -70,6 +84,114 @@ class LoadoutModuleTest {
         when(block.getState()).thenReturn(state);
         module.interact(event);
         verify(event, times(cancelled ? 1 : 0)).setCancelled(true);
+    }
+
+    @SuppressWarnings("unchecked")
+    private LoadoutModule activeModule(CeleryUtils plugin, Player player) throws Exception {
+        var module = new LoadoutModule(plugin);
+        var field = LoadoutModule.class.getDeclaredField("active");
+        field.setAccessible(true);
+        when(player.getUniqueId()).thenReturn(UUID.randomUUID());
+        ((Set<UUID>) field.get(module)).add(player.getUniqueId());
+        return module;
+    }
+
+    @Test void sneakingPlacesAgainstStorageAndContainerPlacementRemainsBlocked() throws Exception {
+        var player = mock(Player.class);
+        var module = activeModule(mock(CeleryUtils.class), player);
+        var storage = mock(BlockState.class, withSettings().extraInterfaces(InventoryHolder.class));
+        var block = mock(Block.class);
+        when(block.getState()).thenReturn(storage);
+        when(player.isSneaking()).thenReturn(true);
+        for (var hand : new EquipmentSlot[]{EquipmentSlot.HAND, EquipmentSlot.OFF_HAND}) {
+            var event = mock(PlayerInteractEvent.class);
+            var item = mock(ItemStack.class);
+            var blockMaterial = mock(Material.class);
+            when(blockMaterial.isBlock()).thenReturn(true);
+            when(item.getType()).thenReturn(blockMaterial);
+            when(event.getPlayer()).thenReturn(player);
+            when(event.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+            when(event.getClickedBlock()).thenReturn(block);
+            when(event.getHand()).thenReturn(hand);
+            when(event.getItem()).thenReturn(item);
+            module.interact(event);
+            verify(event, never()).setCancelled(true);
+            verify(event, never()).setUseInteractedBlock(any());
+            when(blockMaterial.isBlock()).thenReturn(false);
+            module.interact(event);
+            verify(event).setCancelled(true);
+        }
+        var place = mock(BlockPlaceEvent.class);
+        when(place.getPlayer()).thenReturn(player);
+        when(place.getBlockPlaced()).thenReturn(block);
+        module.place(place);
+        verify(place).setCancelled(true);
+        when(block.getState()).thenReturn(mock(EnderChest.class));
+        module.place(place);
+        verify(place, times(2)).setCancelled(true);
+        assertInteraction(module, player, Action.RIGHT_CLICK_BLOCK, storage, true);
+    }
+
+    @Test void permitsMountingAndLeadsButBlocksEquipmentAndOtherEntityActions() throws Exception {
+        var player = mock(Player.class);
+        var inventory = mock(PlayerInventory.class);
+        when(player.getInventory()).thenReturn(inventory);
+        var module = activeModule(mock(CeleryUtils.class), player);
+        for (var entity : new Entity[]{mock(Boat.class), mock(AbstractHorse.class), mock(Player.class)}) {
+            for (var hand : new EquipmentSlot[]{EquipmentSlot.HAND, EquipmentSlot.OFF_HAND}) {
+                for (var material : new Material[]{Material.AIR, Material.LEAD, Material.SADDLE, Material.DIAMOND_CHESTPLATE}) {
+                    var item = mock(ItemStack.class);
+                    when(item.getType()).thenReturn(material);
+                    when(inventory.getItem(hand)).thenReturn(item);
+                    boolean allowed = !(entity instanceof Player) && (material == Material.LEAD || material == Material.AIR);
+                    var event = mock(PlayerInteractEntityEvent.class);
+                    when(event.getPlayer()).thenReturn(player);
+                    when(event.getRightClicked()).thenReturn(entity);
+                    when(event.getHand()).thenReturn(hand);
+                    module.interactEntity(event);
+                    verify(event, times(allowed ? 0 : 1)).setCancelled(true);
+                    var at = mock(PlayerInteractAtEntityEvent.class);
+                    when(at.getPlayer()).thenReturn(player);
+                    when(at.getRightClicked()).thenReturn(entity);
+                    when(at.getHand()).thenReturn(hand);
+                    module.interactAtEntity(at);
+                    verify(at, times(allowed ? 0 : 1)).setCancelled(true);
+                }
+            }
+        }
+    }
+
+    @Test void blocksCampfireRecipeIngredientsButAllowsBuilding() throws Exception {
+        var plugin = mock(CeleryUtils.class);
+        var server = mock(org.bukkit.Server.class);
+        when(plugin.getServer()).thenReturn(server);
+        var recipe = mock(CampfireRecipe.class);
+        var choice = mock(RecipeChoice.class);
+        when(recipe.getInputChoice()).thenReturn(choice);
+        when(server.recipeIterator()).thenAnswer(i -> List.<Recipe>of(recipe).iterator());
+        var player = mock(Player.class);
+        var module = activeModule(plugin, player);
+        var block = mock(Block.class);
+        when(block.getState()).thenReturn(mock(Campfire.class));
+        var event = mock(PlayerInteractEvent.class);
+        var item = mock(ItemStack.class);
+        when(event.getPlayer()).thenReturn(player);
+        when(event.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+        when(event.getClickedBlock()).thenReturn(block);
+        when(event.getItem()).thenReturn(item);
+        when(item.getType()).thenReturn(Material.BEEF);
+        when(choice.test(item)).thenReturn(true);
+        module.interact(event);
+        verify(event).setCancelled(true);
+        reset(event);
+        when(event.getPlayer()).thenReturn(player);
+        when(event.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+        when(event.getClickedBlock()).thenReturn(block);
+        when(event.getItem()).thenReturn(item);
+        when(item.getType()).thenReturn(Material.STONE);
+        when(choice.test(item)).thenReturn(false);
+        module.interact(event);
+        verify(event, never()).setCancelled(true);
     }
 
     @Test void toggleRestoresSurvivalEvenAfterPermissionIsRevoked() throws Exception {

@@ -6,6 +6,10 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Boat;
+import org.bukkit.entity.AbstractHorse;
+import org.bukkit.block.Campfire;
+import org.bukkit.inventory.CampfireRecipe;
 import org.bukkit.event.*;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
@@ -13,10 +17,10 @@ import org.bukkit.event.block.Action;
 import org.bukkit.block.EnderChest;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.event.entity.PlayerDeathEvent;
-import org.bukkit.event.inventory.*;
 import org.bukkit.event.player.*;
 import org.bukkit.inventory.ItemStack;
 import xyz.qincai.celeryutils.CeleryUtils;
+import xyz.qincai.celeryutils.ModuleConfigs;
 import xyz.qincai.celeryutils.api.CeleryModule;
 import xyz.qincai.celeryutils.command.CeleryCommand;
 import xyz.qincai.celeryutils.command.CommandRegistrar;
@@ -33,6 +37,7 @@ public final class LoadoutModule implements CeleryModule, Listener {
     private final Set<UUID> changing = new HashSet<>();
     private final Set<UUID> failed = new HashSet<>();
     private CommandRegistrar registrar;
+    private LoadoutMenus menus;
 
     public LoadoutModule(CeleryUtils plugin) { this.plugin = plugin; }
     public String getName() { return "loadout"; }
@@ -46,6 +51,9 @@ public final class LoadoutModule implements CeleryModule, Listener {
             // Keep the listener installed: players must not join without checking recovery.
         }
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
+        menus = new LoadoutMenus(this::active, Set.copyOf(
+                ModuleConfigs.read(plugin, getName()).getStringList("safe-menu-holders")));
+        plugin.getServer().getPluginManager().registerEvents(menus, plugin);
         if (isEnabled()) {
             registrar = new CommandRegistrar(plugin, plugin.getConfig());
             CeleryCommand cmd = new CeleryCommand() {
@@ -71,6 +79,7 @@ public final class LoadoutModule implements CeleryModule, Listener {
     public void disable() {
         for (Player p : Bukkit.getOnlinePlayers()) if (active.contains(p.getUniqueId())) restore(p);
         HandlerList.unregisterAll(this);
+        if (menus != null) HandlerList.unregisterAll(menus);
         if (registrar != null) registrar.unregisterAll();
     }
 
@@ -193,16 +202,38 @@ public final class LoadoutModule implements CeleryModule, Listener {
     }
     @EventHandler(ignoreCancelled = true) public void drop(PlayerDropItemEvent e) { if (active(e.getPlayer())) e.setCancelled(true); }
     @EventHandler(ignoreCancelled = true) public void pickup(EntityPickupItemEvent e) { if (e.getEntity() instanceof Player p && active(p)) e.setCancelled(true); }
-    @EventHandler(ignoreCancelled = true) public void open(InventoryOpenEvent e) {
-        if (e.getPlayer() instanceof Player p && active(p) && e.getInventory().getType() != InventoryType.CRAFTING && e.getInventory().getType() != InventoryType.CREATIVE) e.setCancelled(true);
-    }
     @EventHandler(ignoreCancelled = true) public void place(BlockPlaceEvent e) {
-        if (active(e.getPlayer()) && e.getBlockPlaced().getState() instanceof InventoryHolder) e.setCancelled(true);
+        if (active(e.getPlayer()) && (e.getBlockPlaced().getState() instanceof InventoryHolder || e.getBlockPlaced().getState() instanceof EnderChest)) e.setCancelled(true);
     }
     @EventHandler(ignoreCancelled = true) public void interact(PlayerInteractEvent e) {
         if (e.getAction() != Action.RIGHT_CLICK_BLOCK || !active(e.getPlayer()) || e.getClickedBlock() == null) return;
         var state = e.getClickedBlock().getState();
-        if (state instanceof InventoryHolder || state instanceof EnderChest) e.setCancelled(true);
+        var item = e.getItem();
+        // Vanilla skips block use while sneaking with an item; denying block use
+        // here also prevents Paper from reaching the item's placement code.
+        boolean sneakPlace = e.getPlayer().isSneaking() && item != null && item.getType().isBlock();
+        if (state instanceof InventoryHolder || state instanceof EnderChest) {
+            if (!sneakPlace) e.setCancelled(true);
+        } else if (state instanceof Campfire && item != null && !sneakPlace) {
+            // Include datapack recipes, which can use ingredients other than food.
+            var recipes = plugin.getServer().recipeIterator();
+            while (recipes.hasNext()) {
+                if (recipes.next() instanceof CampfireRecipe recipe && recipe.getInputChoice().test(item)) {
+                    e.setCancelled(true);
+                    break;
+                }
+            }
+        }
     }
-    @EventHandler(ignoreCancelled = true) public void interactEntity(PlayerInteractEntityEvent e) { if (active(e.getPlayer())) e.setCancelled(true); }
+    private void protectEntityInteraction(PlayerInteractEntityEvent e) {
+        if (!active(e.getPlayer())) return;
+        var item = e.getPlayer().getInventory().getItem(e.getHand());
+        var type = item == null ? Material.AIR : item.getType();
+        if (type == Material.LEAD && e.getRightClicked() instanceof io.papermc.paper.entity.Leashable) return;
+        if ((e.getRightClicked() instanceof Boat || e.getRightClicked() instanceof AbstractHorse) && (type == Material.AIR || type == Material.CAVE_AIR || type == Material.VOID_AIR)) return;
+        e.setCancelled(true);
+    }
+    @EventHandler(ignoreCancelled = true) public void interactEntity(PlayerInteractEntityEvent e) { protectEntityInteraction(e); }
+    // The precise-position event has its own handler list.
+    @EventHandler(ignoreCancelled = true) public void interactAtEntity(PlayerInteractAtEntityEvent e) { protectEntityInteraction(e); }
 }

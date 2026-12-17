@@ -209,12 +209,16 @@ Supports **SQLite** (default) and **MySQL**. Configure connections in `modules/d
 - Version auto-stamped in CI (`YY.MM.DD-<branch>.<sha>`) and releases (`YY.MM.DD-dev.<run>.<sha>`)
 - CI runs on every push/PR; releases push to `main`
 
-## License
-
-GNU General Public License v3. See [LICENSE](LICENSE).
-
-### Builder loadout
+## Builder loadout
 
 Enable `modules.loadout.enabled` in `config.yml` and grant trusted builders `celeryutils.loadout` (operators by default). `/build` and `/loadout` toggle creative building from survival. The survival inventory, selected hotbar slot and experience are stored in the existing database before switching, and restored on exit, disconnect, restart or respawn. Exiting does not require the permission. The old PvP module switch migrates to the new switch; its database and files are retained, but its PvP gear and `/pvp` command are no longer used. Spawn PvP protection is independent.
 
 Builder items are discarded on exit; dropping, pickup, container access and placing inventory blocks are restricted while building. Creative mode can still alter the world and interact with other plugins, so grant the permission only to trusted builders. If recovery fails, the player is disconnected and the recovery record is retained; restore database access and resolve cancelled game mode changes before they rejoin. The last survival snapshot is retained until the next builder session. Only a matching session marker in the player file triggers recovery. Keep database and player data backups.
+
+Builders can sneak to place signs and other building blocks against storage. Opening storage, inserting food into campfires and placing inventory blocks remain restricted. Builders can mount boats and horses with an empty hand and use leads.
+
+The EssentialsC 4.3.7 random teleport menu is recognized by its opening method and inventory shape. Other plugins can opt in through `safe-menu-holders` in `modules/loadout/config.yml`. List exact Java inventory holder class names for trusted virtual chest menus. Menu buttons can run plugin code, while normal inventory clicks and dragging cannot transfer items. Leave shops, kit claims, auctions and virtual storage off this list. A title alone never grants access.
+
+## License
+
+GNU General Public License v3. See [LICENSE](LICENSE).

@@ -1,1 +1,4 @@
-config-version: 1
+config-version: 2
+# Exact InventoryHolder class names for trusted, chest-style navigation or information menus.
+# Never add storage, shops or menus whose buttons grant items. EssentialsC RTP is recognized separately.
+safe-menu-holders: []
