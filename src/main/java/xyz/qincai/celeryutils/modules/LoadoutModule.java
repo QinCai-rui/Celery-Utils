@@ -9,7 +9,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.*;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
-import org.bukkit.block.TileState;
+import org.bukkit.event.block.Action;
+import org.bukkit.block.EnderChest;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.*;
@@ -199,7 +200,9 @@ public final class LoadoutModule implements CeleryModule, Listener {
         if (active(e.getPlayer()) && e.getBlockPlaced().getState() instanceof InventoryHolder) e.setCancelled(true);
     }
     @EventHandler(ignoreCancelled = true) public void interact(PlayerInteractEvent e) {
-        if (active(e.getPlayer()) && e.getClickedBlock() != null && e.getClickedBlock().getState() instanceof TileState) e.setCancelled(true);
+        if (e.getAction() != Action.RIGHT_CLICK_BLOCK || !active(e.getPlayer()) || e.getClickedBlock() == null) return;
+        var state = e.getClickedBlock().getState();
+        if (state instanceof InventoryHolder || state instanceof EnderChest) e.setCancelled(true);
     }
     @EventHandler(ignoreCancelled = true) public void interactEntity(PlayerInteractEntityEvent e) { if (active(e.getPlayer())) e.setCancelled(true); }
 }

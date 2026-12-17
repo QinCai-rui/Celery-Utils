@@ -4,6 +4,13 @@ import org.bukkit.GameMode;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.NamespacedKey;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.EnderChest;
+import org.bukkit.block.TileState;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.InventoryHolder;
 import java.util.concurrent.atomic.AtomicReference;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -53,6 +60,18 @@ class LoadoutModuleTest {
         m.setAccessible(true);
         m.invoke(module, player);
     }
+
+    private void assertInteraction(LoadoutModule module, Player player, Action action, BlockState state, boolean cancelled) {
+        var event = mock(PlayerInteractEvent.class);
+        var block = mock(Block.class);
+        when(event.getPlayer()).thenReturn(player);
+        when(event.getAction()).thenReturn(action);
+        when(event.getClickedBlock()).thenReturn(block);
+        when(block.getState()).thenReturn(state);
+        module.interact(event);
+        verify(event, times(cancelled ? 1 : 0)).setCancelled(true);
+    }
+
     @Test void toggleRestoresSurvivalEvenAfterPermissionIsRevoked() throws Exception {
         String url = "jdbc:sqlite:" + dir.resolve("test.db");
         try (var c = DriverManager.getConnection(url); var s = c.createStatement()) {
@@ -78,9 +97,17 @@ class LoadoutModuleTest {
         verify(inventory, never()).clear();
         invoke(module, "toggle", player);
         assertEquals(GameMode.CREATIVE, mode.get());
+        var storage = mock(BlockState.class, withSettings().extraInterfaces(InventoryHolder.class));
+        var tile = mock(TileState.class);
+        assertInteraction(module, player, Action.LEFT_CLICK_BLOCK, tile, false);
+        assertInteraction(module, player, Action.LEFT_CLICK_BLOCK, storage, false);
+        assertInteraction(module, player, Action.RIGHT_CLICK_BLOCK, tile, false);
+        assertInteraction(module, player, Action.RIGHT_CLICK_BLOCK, storage, true);
+        assertInteraction(module, player, Action.RIGHT_CLICK_BLOCK, mock(EnderChest.class), true);
         verify(player).setLevel(0);
         invoke(module, "toggle", player);
         assertEquals(GameMode.SURVIVAL, mode.get());
+        assertInteraction(module, player, Action.RIGHT_CLICK_BLOCK, storage, false);
         verify(player).setLevel(23);
         verify(inventory, times(2)).clear();
         verify(player, times(2)).saveData();
