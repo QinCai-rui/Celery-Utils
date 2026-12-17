@@ -141,4 +141,18 @@ class ModuleConfigsTest {
         assertEquals("my.custom.node", economy.getString("rules.custom.permission"));
         assertEquals("player1", read("modules/discord-link/config.yml").getString("links.123456789012345678"));
     }
+    @Test void migratesLegacyPvpSwitchWithoutTouchingLegacyFiles() throws Exception {
+        Files.writeString(dir.resolve("config.yml"), "modules:\n  pvp-module:\n    enabled: true\n");
+        Files.createDirectories(dir.resolve("modules/pvp-module"));
+        Files.writeString(dir.resolve("modules/pvp-module/loadouts.yml"), "legacy: retained\n");
+        new ModuleConfigs(dir).prepare();
+        assertTrue(read("config.yml").getBoolean("modules.loadout.enabled"));
+        assertEquals("legacy: retained\n", Files.readString(dir.resolve("modules/pvp-module/loadouts.yml")));
+        var root = read("config.yml");
+        root.set("modules.loadout.enabled", false);
+        root.save(dir.resolve("config.yml").toFile());
+        new ModuleConfigs(dir).prepare();
+        assertFalse(read("config.yml").getBoolean("modules.loadout.enabled"));
+    }
+
 }

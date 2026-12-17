@@ -31,8 +31,8 @@ permissions:
     default: op
   celeryutils.afk.bypass.kick:
     default: op
-  celeryutils.pvp:
-    description: Allow starting a PvP session
+  celeryutils.loadout:
+    description: Allow entering creative builder mode
     default: op
   celeryutils.admin:
     description: Admin access to CeleryUtils

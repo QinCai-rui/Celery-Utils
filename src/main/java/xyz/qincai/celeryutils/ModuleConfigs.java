@@ -62,6 +62,7 @@ public final class ModuleConfigs {
             if (switches.isBoolean(key) && old.isBoolean(key)) switches.set(key, old.getBoolean(key));
         }
         inherit(old, switches, "modules.discord-sync.enabled", "modules.discord-link.enabled");
+        inherit(old, switches, "modules.pvp-module.enabled", "modules.loadout.enabled");
         inherit(old, switches, "modules.totemenhancements.enabled", "modules.vanilla-tweaks.totems");
         if (!old.contains("modules.spawn-protection.enabled") && old.getBoolean("modules.essentials.enabled")) {
             var areas = load(folder.resolve("modules/spawn-protection/config.yml"));

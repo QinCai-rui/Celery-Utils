@@ -1,0 +1,205 @@
+package xyz.qincai.celeryutils.modules;
+
+import org.bukkit.Bukkit;
+import org.bukkit.NamespacedKey;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.GameMode;
+import org.bukkit.Material;
+import org.bukkit.entity.Player;
+import org.bukkit.event.*;
+import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.block.TileState;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.*;
+import org.bukkit.event.player.*;
+import org.bukkit.inventory.ItemStack;
+import xyz.qincai.celeryutils.CeleryUtils;
+import xyz.qincai.celeryutils.api.CeleryModule;
+import xyz.qincai.celeryutils.command.CeleryCommand;
+import xyz.qincai.celeryutils.command.CommandRegistrar;
+
+import java.sql.*;
+import java.util.*;
+import java.util.logging.Level;
+
+/** The player file keeps the session marker alongside the creative inventory. */
+public final class LoadoutModule implements CeleryModule, Listener {
+    private static final NamespacedKey SESSION = new NamespacedKey("celeryutils", "loadout_session");
+    private final CeleryUtils plugin;
+    private final Set<UUID> active = new HashSet<>();
+    private final Set<UUID> changing = new HashSet<>();
+    private final Set<UUID> failed = new HashSet<>();
+    private CommandRegistrar registrar;
+
+    public LoadoutModule(CeleryUtils plugin) { this.plugin = plugin; }
+    public String getName() { return "loadout"; }
+    public boolean isEnabled() { return plugin.getConfig().getBoolean("modules.loadout.enabled", false); }
+
+    public boolean initialize() {
+        try (Connection c = plugin.getDatabaseManager().getConnection(); Statement s = c.createStatement()) {
+            s.executeUpdate("CREATE TABLE IF NOT EXISTS loadout_recovery (minecraft_uuid VARCHAR(36) PRIMARY KEY, session_id VARCHAR(36) NOT NULL, inventory LONGTEXT NOT NULL, held_slot INTEGER NOT NULL, xp_level INTEGER NOT NULL, xp_progress FLOAT NOT NULL, xp_total INTEGER NOT NULL)");
+        } catch (SQLException e) {
+            plugin.getLogger().log(Level.SEVERE, "Loadout recovery database unavailable", e);
+            // Keep the listener installed: players must not join without checking recovery.
+        }
+        plugin.getServer().getPluginManager().registerEvents(this, plugin);
+        if (isEnabled()) {
+            registrar = new CommandRegistrar(plugin, plugin.getConfig());
+            CeleryCommand cmd = new CeleryCommand() {
+                public String getName() { return "build"; }
+                public String getDescription() { return "Toggle builder mode"; }
+                // Permission is checked on entry only, so players can always leave.
+                public String getPermission() { return null; }
+                public boolean onCommand(org.bukkit.command.CommandSender sender, org.bukkit.command.Command command, String label, String[] args) {
+                    if (!(sender instanceof Player p)) { sender.sendMessage("Players only."); return true; }
+                    if (args.length != 0) { p.sendMessage("§cUsage: /build"); return true; }
+                    toggle(p);
+                    return true;
+                }
+                public List<String> onTabComplete(org.bukkit.command.CommandSender s, org.bukkit.command.Command c, String a, String[] args) { return List.of(); }
+            };
+            registrar.register("build", "Toggle builder mode", cmd, true);
+            registrar.register("loadout", "Toggle builder mode", cmd, true);
+        }
+        for (Player p : Bukkit.getOnlinePlayers()) recover(p);
+        return true;
+    }
+
+    public void disable() {
+        for (Player p : Bukkit.getOnlinePlayers()) if (active.contains(p.getUniqueId())) restore(p);
+        HandlerList.unregisterAll(this);
+        if (registrar != null) registrar.unregisterAll();
+    }
+
+    private record Snapshot(String inventory, int held, int level, float progress, int total) { }
+    private Snapshot read(UUID id, String session) throws SQLException {
+        try (Connection c = plugin.getDatabaseManager().getConnection(); PreparedStatement s = c.prepareStatement("SELECT inventory, held_slot, xp_level, xp_progress, xp_total FROM loadout_recovery WHERE minecraft_uuid=? AND session_id=?")) {
+            s.setString(1, id.toString()); s.setString(2, session);
+            try (ResultSet r = s.executeQuery()) { return r.next() ? new Snapshot(r.getString(1), r.getInt(2), r.getInt(3), r.getFloat(4), r.getInt(5)) : null; }
+        }
+    }
+    // Paper stores the full item data, including components and nested containers.
+    static String encode(ItemStack[] items) {
+        StringJoiner slots = new StringJoiner(",");
+        for (ItemStack item : items) {
+            slots.add(item == null || item.isEmpty() ? "" : Base64.getEncoder().encodeToString(item.serializeAsBytes()));
+        }
+        return slots.toString();
+    }
+
+    static ItemStack[] decode(String data) {
+        return Arrays.stream(data.split(",", -1))
+                .map(slot -> slot.isEmpty() ? null : ItemStack.deserializeBytes(Base64.getDecoder().decode(slot)))
+                .toArray(ItemStack[]::new);
+    }
+
+    private void insert(Player p) throws SQLException {
+        ItemStack[] contents = p.getInventory().getContents();
+        String items = encode(contents);
+        ItemStack[] decoded = decode(items);
+        for (int i = 0; i < contents.length; i++) {
+            ItemStack original = contents[i];
+            if (!Objects.equals(original == null || original.isEmpty() ? null : original, decoded[i]))
+                throw new IllegalStateException("Inventory round trip failed at slot " + i);
+        }
+        String session = UUID.randomUUID().toString();
+        // SQLite and MySQL both replace the previous completed snapshot atomically.
+        String sql = "REPLACE INTO loadout_recovery (minecraft_uuid, session_id, inventory, held_slot, xp_level, xp_progress, xp_total) VALUES (?, ?, ?, ?, ?, ?, ?)";
+        try (Connection c = plugin.getDatabaseManager().getConnection(); PreparedStatement s = c.prepareStatement(sql)) {
+            s.setString(1, p.getUniqueId().toString());
+            s.setString(2, session);
+            s.setString(3, items);
+            s.setInt(4, p.getInventory().getHeldItemSlot());
+            s.setInt(5, p.getLevel());
+            s.setFloat(6, p.getExp());
+            s.setInt(7, p.getTotalExperience());
+            s.executeUpdate();
+        }
+        p.getPersistentDataContainer().set(SESSION, PersistentDataType.STRING, session);
+    }
+
+    private void failure(Player p, Exception e) {
+        plugin.getLogger().log(Level.SEVERE, "Loadout recovery failed for " + p.getName() + "; record retained", e);
+        failed.add(p.getUniqueId());
+        p.kickPlayer("Loadout recovery failed. Contact an administrator before rejoining.");
+    }
+    private void toggle(Player p) {
+        if (active.contains(p.getUniqueId())) { restore(p); return; }
+        if (!p.hasPermission("celeryutils.loadout")) { p.sendMessage("§cYou do not have permission to enter builder mode."); return; }
+        if (p.isDead() || p.getGameMode() != GameMode.SURVIVAL) { p.sendMessage("§cYou must be alive and in survival mode."); return; }
+        // Closing returns crafting contents; a cursor item is deliberately not moved or discarded.
+        if (p.getItemOnCursor() != null && p.getItemOnCursor().getType() != Material.AIR) { p.sendMessage("§cPut the item on your cursor away first."); return; }
+        p.closeInventory();
+        if (p.getItemOnCursor() != null && p.getItemOnCursor().getType() != Material.AIR) { p.sendMessage("§cPut the item on your cursor away first."); return; }
+        try {
+            if (p.getPersistentDataContainer().has(SESSION)) { recover(p); return; }
+            insert(p);
+            active.add(p.getUniqueId());
+            changing.add(p.getUniqueId());
+            try { p.setGameMode(GameMode.CREATIVE); } finally { changing.remove(p.getUniqueId()); }
+            if (p.getGameMode() != GameMode.CREATIVE) { restore(p); return; }
+            p.getInventory().clear();
+            p.getInventory().setArmorContents(null);
+            p.getInventory().setItemInOffHand(null);
+            p.setLevel(0); p.setExp(0); p.setTotalExperience(0);
+            p.saveData();
+            p.sendMessage("§aBuilder mode enabled. Use /build to return to survival.");
+        } catch (Exception e) { failure(p, e); }
+    }
+    private void recover(Player p) {
+        failed.remove(p.getUniqueId());
+        active.remove(p.getUniqueId());
+        try {
+            if (p.getPersistentDataContainer().has(SESSION)) { active.add(p.getUniqueId()); restore(p); }
+        } catch (Exception e) { failure(p, e); }
+    }
+    private void restore(Player p) {
+        try {
+            Snapshot snapshot = read(p.getUniqueId(), p.getPersistentDataContainer().get(SESSION, PersistentDataType.STRING));
+            if (snapshot == null) throw new IllegalStateException("Missing recovery record");
+            ItemStack[] items = decode(snapshot.inventory());
+            if (items.length != p.getInventory().getContents().length) throw new IllegalStateException("Inventory size mismatch");
+            p.setItemOnCursor(null);
+            p.closeInventory();
+            changing.add(p.getUniqueId());
+            try { p.setGameMode(GameMode.SURVIVAL); } finally { changing.remove(p.getUniqueId()); }
+            if (p.getGameMode() != GameMode.SURVIVAL) throw new IllegalStateException("Survival mode change was cancelled");
+            p.getInventory().clear();
+            p.getInventory().setContents(items);
+            p.getInventory().setHeldItemSlot(snapshot.held());
+            p.setLevel(snapshot.level()); p.setExp(snapshot.progress()); p.setTotalExperience(snapshot.total());
+            // If the disk save fails silently, the previous file still carries its
+            // marker and will recover from the retained row on the next login.
+            p.getPersistentDataContainer().remove(SESSION);
+            p.saveData();
+            active.remove(p.getUniqueId());
+            p.sendMessage("§aYour survival inventory was restored.");
+        } catch (Exception e) { failure(p, e); }
+    }
+    private boolean active(Player p) { return active.contains(p.getUniqueId()); }
+    @EventHandler(priority = EventPriority.LOWEST) public void join(PlayerJoinEvent e) { recover(e.getPlayer()); }
+    @EventHandler(priority = EventPriority.LOWEST) public void quit(PlayerQuitEvent e) { if (active(e.getPlayer()) && !failed.contains(e.getPlayer().getUniqueId())) restore(e.getPlayer()); }
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true) public void mode(PlayerGameModeChangeEvent e) {
+        if (active(e.getPlayer()) && !changing.contains(e.getPlayer().getUniqueId())) { e.setCancelled(true); e.getPlayer().sendMessage("§cUse /build to leave builder mode."); }
+    }
+    @EventHandler(priority = EventPriority.HIGHEST) public void death(PlayerDeathEvent e) {
+        if (active(e.getEntity())) { e.getDrops().clear(); e.setDroppedExp(0); e.setKeepInventory(true); e.setKeepLevel(true); }
+    }
+    @EventHandler(priority = EventPriority.LOWEST) public void respawn(PlayerRespawnEvent e) {
+        if (active(e.getPlayer())) Bukkit.getScheduler().runTask(plugin, () -> { if (e.getPlayer().isOnline() && active(e.getPlayer())) restore(e.getPlayer()); });
+    }
+    @EventHandler(ignoreCancelled = true) public void drop(PlayerDropItemEvent e) { if (active(e.getPlayer())) e.setCancelled(true); }
+    @EventHandler(ignoreCancelled = true) public void pickup(EntityPickupItemEvent e) { if (e.getEntity() instanceof Player p && active(p)) e.setCancelled(true); }
+    @EventHandler(ignoreCancelled = true) public void open(InventoryOpenEvent e) {
+        if (e.getPlayer() instanceof Player p && active(p) && e.getInventory().getType() != InventoryType.CRAFTING && e.getInventory().getType() != InventoryType.CREATIVE) e.setCancelled(true);
+    }
+    @EventHandler(ignoreCancelled = true) public void place(BlockPlaceEvent e) {
+        if (active(e.getPlayer()) && e.getBlockPlaced().getState() instanceof InventoryHolder) e.setCancelled(true);
+    }
+    @EventHandler(ignoreCancelled = true) public void interact(PlayerInteractEvent e) {
+        if (active(e.getPlayer()) && e.getClickedBlock() != null && e.getClickedBlock().getState() instanceof TileState) e.setCancelled(true);
+    }
+    @EventHandler(ignoreCancelled = true) public void interactEntity(PlayerInteractEntityEvent e) { if (active(e.getPlayer())) e.setCancelled(true); }
+}

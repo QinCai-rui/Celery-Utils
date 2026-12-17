@@ -21,7 +21,7 @@ The root file contains only switches. On upgrade, CeleryUtils backs up changed f
 | **Discord Whitelist**| Manage whitelist via Discord channel  | JDA, DB   |
 | **Economy Perms**    | Grant/purchase perms based on balance | Vault     |
 | **Death Penalty**    | XP/money penalty on death             | Vault(*)  |
-| **PvP Module**       | Toggleable PvP with gear loadouts     | DB        |
+| **Loadout**          | Separate creative builder inventory   | DB        |
 | **Vanilla Tweaks** | XP, discoveries, displays, player history and optional totems | — |
 | **Essentials**       | /killall, /gm, /tempban, MOTD | — |
 | **Spawn Protection** | Building, mob spawning, and PvP rules at spawn | — |
@@ -153,7 +153,7 @@ movement across the roof is blocked. Keep server-side ceiling protection as a fa
 | Command                      | Permission              | Module   |
 |------------------------------|-------------------------|----------|
 | `/celeryutils` (`/cu`)       | `celeryutils.admin`     | Core     |
-| `/pvp toggle\|gear`          | `celeryutils.pvp`       | PvP      |
+| `/build` (`/loadout`)          | `celeryutils.loadout`    | Loadout  |
 | `/afk`                       | `celeryutils.afk`       | Essent.  |
 | `/killall [cat] [world]`     | `celeryutils.killall`   | Essent.  |
 | `/gm <0\|1\|2\|3\|name>`     | —                       | Essent.  |
@@ -172,7 +172,7 @@ movement across the roof is blocked. Keep server-side ceiling protection as a fa
 | `celeryutils.afk.bypass`         | op      | Skip auto-kick     |
 | `celeryutils.deathpenalty.bypass`| op      | Skip death penalty |
 | `celeryutils.totem`              | op      | Totem features     |
-| Others (pvp, killall, etc.)      | op      | See plugin.yml     |
+| Others (loadout, killall, etc.)  | op      | See plugin.yml     |
 
 ## Database
 
@@ -183,7 +183,8 @@ Supports **SQLite** (default) and **MySQL**. Configure connections in `modules/d
 | `discord_links`       | Discord Link       |
 | `discord_whitelist`   | Discord Whitelist  |
 | `economy_permissions` | Economy Permissions|
-| `pvp_loadouts`        | PvP Module         |
+| `loadout_recovery`    | Loadout recovery   |
+| `pvp_loadouts`        | Legacy data (retained) |
 
 ## Build & Development
 
@@ -196,3 +197,9 @@ Supports **SQLite** (default) and **MySQL**. Configure connections in `modules/d
 ## License
 
 GNU General Public License v3. See [LICENSE](LICENSE).
+
+### Builder loadout
+
+Enable `modules.loadout.enabled` in `config.yml` and grant trusted builders `celeryutils.loadout` (operators by default). `/build` and `/loadout` toggle creative building from survival. The survival inventory, selected hotbar slot and experience are stored in the existing database before switching, and restored on exit, disconnect, restart or respawn. Exiting does not require the permission. The old PvP module switch migrates to the new switch; its database and files are retained, but its PvP gear and `/pvp` command are no longer used. Spawn PvP protection is independent.
+
+Builder items are discarded on exit; dropping, pickup, container access and placing inventory blocks are restricted while building. Creative mode can still alter the world and interact with other plugins, so grant the permission only to trusted builders. If recovery fails, the player is disconnected and the recovery record is retained; restore database access and resolve cancelled game mode changes before they rejoin. The last survival snapshot is retained until the next builder session. Only a matching session marker in the player file triggers recovery. Keep database and player data backups.

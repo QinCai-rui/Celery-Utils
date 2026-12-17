@@ -18,7 +18,7 @@ import xyz.qincai.celeryutils.modules.DiscordWhitelistChannelModule;
 import xyz.qincai.celeryutils.modules.EconomyPermissionsModule;
 import xyz.qincai.celeryutils.modules.DeathPenaltyModule;
 import xyz.qincai.celeryutils.modules.NetherRoofModule;
-import xyz.qincai.celeryutils.modules.PvPModule;
+import xyz.qincai.celeryutils.modules.LoadoutModule;
 import xyz.qincai.celeryutils.modules.tweaks.VanillaTweaksModule;
 import xyz.qincai.celeryutils.modules.EssentialsModule;
 import xyz.qincai.celeryutils.modules.SpawnProtectionModule;
@@ -89,9 +89,6 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             namespaceLogCleaner.uninstall();
             namespaceLogCleaner = null;
         }
-        if (databaseManager != null) {
-            databaseManager.close();
-        }
         if (updateChecker != null) {
             updateChecker.stop();
         }
@@ -104,6 +101,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             }
         }
 
+        if (databaseManager != null) databaseManager.close();
         getLogger().info("CeleryUtils disabled!");
     }
 
@@ -165,15 +163,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             }
         }
 
-        if (getConfig().getBoolean("modules.pvp-module.enabled", false)) {
-            CeleryModule pvpModule = new PvPModule(this);
-            if (pvpModule.initialize()) {
-                modules.put(pvpModule.getName(), pvpModule);
-                getLogger().info("✓ Loaded module: " + pvpModule.getName());
-            } else {
-                getLogger().warning("✗ Failed to load module: " + pvpModule.getName());
-            }
-        }
+        reloadModule("loadout", true, () -> new LoadoutModule(this));
 
         loadVanillaTweaks();
         loadSpawnProtection();
@@ -417,7 +407,6 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             boolean wantWhitelist = getConfig().getBoolean("modules.discord-whitelist-channel.enabled", false);
             boolean wantEcon = getConfig().getBoolean("modules.economy-permissions.enabled", false);
             boolean wantDeath = getConfig().getBoolean("modules.death-penalty.enabled", false);
-            boolean wantPvp = getConfig().getBoolean("modules.pvp-module.enabled", false);
             boolean wantUtilityTools = getConfig().getBoolean("modules.essentials.enabled", false);
 
             reloadModule("Discord Link", wantDiscord, () -> new DiscordLinkModule(this));
@@ -432,7 +421,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             }
             loadChunkLoaderGuard();
             loadNetherRoof();
-            reloadModule("pvp-module", wantPvp, () -> new PvPModule(this));
+            reloadModule("loadout", true, () -> new LoadoutModule(this));
             loadVanillaTweaks();
             reloadModule("essentials", wantUtilityTools, () -> new EssentialsModule(this));
             loadSpawnProtection();
@@ -499,7 +488,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             sender.sendMessage("§f/cu update §7- §7Check for plugin updates");
             sender.sendMessage("§f/cu reload §7- §7Reload configs and (re)load modules if changed");
         }
-        sender.sendMessage("§7Modules: §aDiscord Link, Discord Whitelist Channel, Economy Permissions, Death Penalty, PvP Module, Vanilla Tweaks, Utility Tools, Nether Roof");
+        sender.sendMessage("§7Modules: §aDiscord Link, Discord Whitelist Channel, Economy Permissions, Death Penalty, Loadout, Vanilla Tweaks, Utility Tools, Nether Roof");
         sender.sendMessage("§7For more details use §b/cu help modules §7or §b/cu help [link|ecoperm|whitelist|utility|admin]§7.");
     }
 
@@ -533,7 +522,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
                 sender.sendMessage("§fEconomy Permissions §7- §7Sell permission rules via economy and configurable buyable permissions.");
                 sender.sendMessage("§fDeath Penalty §7- §7Apply XP and/or money penalties when players die with keepInventory enabled.");
                 sender.sendMessage("§fNether Roof §7- §7Block access to the Nether roof and return players to safety.");
-                sender.sendMessage("§fPvP Module §7- §7Enable toggleable PvP mode with saved gear loadouts via /pvp.");
+                sender.sendMessage("§fLoadout §7- §7Switch between survival and creative building with /build.");
                 sender.sendMessage("§fVanilla Tweaks §7- §7Gameplay, discoveries, member history and optional totem enhancements.");
                 sender.sendMessage("§fUtility Tools §7- §7Includes /killall with cleanup controls and other utilities.");
             }

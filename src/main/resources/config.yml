@@ -23,7 +23,7 @@ modules:
     enabled: false
   spawn-protection:
     enabled: false
-  pvp-module:
+  loadout:
     enabled: false
   vanilla-tweaks:
     enabled: false
