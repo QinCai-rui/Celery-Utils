@@ -1,5 +1,6 @@
 package xyz.qincai.celeryutils.modules.spawn;
 
+import io.papermc.paper.event.entity.EntityMoveEvent;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -75,6 +76,32 @@ class SpawnProtectionTest {
         var outside = new CreatureSpawnEvent(mob, SpawnReason.NETHER_PORTAL);
         protection.spawn(outside);
         assertFalse(outside.isCancelled());
+    }
+
+    @Test void mobMovementListsIndependentlyControlEachDirectionAndType() {
+        var piglin = mock(PigZombie.class);
+        when(piglin.getType()).thenReturn(org.bukkit.entity.EntityType.ZOMBIFIED_PIGLIN);
+        var villager = mock(Villager.class);
+        when(villager.getType()).thenReturn(org.bukkit.entity.EntityType.VILLAGER);
+        var inside = new Location(world, -64, 80, -64);
+        var outside = new Location(world, -63, 80, -64);
+        var defaults = new EntityMoveEvent(piglin, outside, inside);
+        protection.mobMove(defaults);
+        assertFalse(defaults.isCancelled());
+        config.set("prevent-mob-entry", List.of("ZOMBIFIED_PIGLIN"));
+        config.set("prevent-mob-exit", List.of("VILLAGER"));
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        var entry = new EntityMoveEvent(piglin, outside, inside);
+        var exit = new EntityMoveEvent(piglin, inside, outside);
+        var otherEntry = new EntityMoveEvent(villager, outside, inside);
+        var otherExit = new EntityMoveEvent(villager, inside, outside);
+        var within = new EntityMoveEvent(piglin, inside, new Location(world, -65, 80, -64));
+        for (var event : List.of(entry, exit, otherEntry, otherExit, within)) protection.mobMove(event);
+        assertTrue(entry.isCancelled());
+        assertFalse(exit.isCancelled());
+        assertFalse(otherEntry.isCancelled());
+        assertTrue(otherExit.isCancelled());
+        assertFalse(within.isCancelled());
     }
 
     @Test void spawnEggChecksApplyAcrossTheEdgeAndRespectConfiguredBypass() {

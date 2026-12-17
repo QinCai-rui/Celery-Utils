@@ -1,5 +1,6 @@
 package xyz.qincai.celeryutils.modules.spawn;
 
+import io.papermc.paper.event.entity.EntityMoveEvent;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -13,6 +14,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Enemy;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.FallingBlock;
+import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.event.*;
@@ -55,6 +57,7 @@ public final class SpawnProtection implements Listener {
     private final Set<String> exceptions, breakable, usable;
     private final boolean hostileSpawns, portalSpawns, pvp, pvpBypass, spawnEggs, eggBypass;
     private final Set<String> hostileReasons;
+    private final Set<String> preventMobEntry, preventMobExit;
     private final boolean terrain, placement, pistons, fluids, dispensers, falling, entities,
             growth, fire, explosions, portals, interactions;
 
@@ -79,6 +82,8 @@ public final class SpawnProtection implements Listener {
         usable = Set.copyOf(config.getStringList("usable-blocks"));
         hostileSpawns = config.getBoolean("block-hostile-spawns", true);
         hostileReasons = Set.copyOf(config.getStringList("hostile-spawn-reasons"));
+        preventMobEntry = Set.copyOf(area.getStringList("prevent-mob-entry"));
+        preventMobExit = Set.copyOf(area.getStringList("prevent-mob-exit"));
         portalSpawns = config.getBoolean("block-portal-spawns", true);
         pvp = config.getBoolean("block-pvp", true);
         pvpBypass = config.getBoolean("bypass-pvp", true);
@@ -119,6 +124,15 @@ public final class SpawnProtection implements Listener {
 
     private boolean inside(Location location) {
         return location != null && location.getWorld() == world && inside(location.getBlockX(), location.getBlockZ());
+    }
+
+    @EventHandler(priority = HIGHEST, ignoreCancelled = true)
+    public void mobMove(EntityMoveEvent event) {
+        if (!(event.getEntity() instanceof Mob mob) || !event.hasChangedBlock()) return;
+        boolean from = inside(event.getFrom()), to = inside(event.getTo());
+        String type = mob.getType().name();
+        if ((!from && to && preventMobEntry.contains(type))
+                || (from && !to && preventMobExit.contains(type))) event.setCancelled(true);
     }
 
     @EventHandler(priority = HIGHEST, ignoreCancelled = true)

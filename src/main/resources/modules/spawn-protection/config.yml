@@ -9,17 +9,23 @@ overworld:
   world: primary
   radius: 16
   existing-blocks: []
+  prevent-mob-entry: []
+  prevent-mob-exit: []
 nether:
   enabled: false
   world: nether
   radius: 32
   # center: {x: -8, z: -4}
   existing-blocks: []
+  prevent-mob-entry: []
+  prevent-mob-exit: []
 end:
   enabled: false
   world: end
   radius: 16
   existing-blocks: []
+  prevent-mob-entry: []
+  prevent-mob-exit: []
 
 # Shared rules. A blank permission removes bypass even for operators.
 bypass-permission: celeryutils.spawn.bypass
@@ -29,7 +35,8 @@ bypass-pvp: true
 block-spawn-eggs: true
 bypass-spawn-eggs: true
 
-# Existing mobs can enter and attack. These are Bukkit CreatureSpawnEvent reasons.
+# Per-area movement lists use Bukkit entity type names; empty lists allow movement.
+# These are Bukkit CreatureSpawnEvent reasons.
 block-hostile-spawns: true
 hostile-spawn-reasons: [NATURAL, CHUNK_GEN, JOCKEY, SPAWNER, TRIAL_SPAWNER, REINFORCEMENTS, PATROL, RAID, VILLAGE_INVASION, TRAP, SILVERFISH_BLOCK, ENDER_PEARL, SLIME_SPLIT, SPELL]
 # Stops portal-generated zombified piglins without stopping portal travel.
