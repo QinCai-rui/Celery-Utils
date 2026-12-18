@@ -1,0 +1,13 @@
+config-version: 1
+# Counts include the animal itself; distance is spherical and measured in blocks.
+radius: 4.0
+interval-ticks: 100
+reduced-from: 13
+quiet-from: 25
+minimal-from: 49
+# Requires the separately installed, version-specific collision agent. False leaves
+# all pushing unchanged. Each animal must reach this same-species density.
+reduce-pushing: false
+collision-from: 25
+# Explicitly limited to ordinary livestock; other animals retain their normal goals.
+species: [CHICKEN, COW, MOOSHROOM, PIG, SHEEP, GOAT, RABBIT]

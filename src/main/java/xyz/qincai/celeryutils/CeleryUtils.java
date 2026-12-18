@@ -11,6 +11,7 @@ import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import xyz.qincai.celeryutils.api.CeleryModule;
 import xyz.qincai.celeryutils.modules.AfkModule;
+import xyz.qincai.celeryutils.modules.FarmAnimalsModule;
 import xyz.qincai.celeryutils.modules.AreasModule;
 import xyz.qincai.celeryutils.modules.CollisionControl;
 import xyz.qincai.celeryutils.modules.ChunkLoaderModule;
@@ -135,6 +136,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
     private void initializeModules() {
         reloadModule("afk", getConfig().getBoolean("modules.afk.enabled"), () -> new AfkModule(this, collisions));
         loadAreas();
+        loadFarmAnimals();
         loadChunkLoaderGuard();
         loadNetherRoof();
         if (isModuleEnabled("modules.discord-link.enabled", "modules.discord-sync.enabled")) {
@@ -191,6 +193,11 @@ public class CeleryUtils extends JavaPlugin implements Listener {
                 getLogger().warning("✗ Failed to load module: " + utilityToolsModule.getName());
             }
         }
+    }
+
+    private void loadFarmAnimals() {
+        reloadModule("farm-animals", getConfig().getBoolean("modules.farm-animals.enabled"),
+                () -> new FarmAnimalsModule(this));
     }
 
     private void loadSpawnProtection() {
@@ -268,6 +275,16 @@ public class CeleryUtils extends JavaPlugin implements Listener {
                     discordSrvWhitelist.handle(sender, args, databaseManager, getLogger());
                 } else {
                     sender.sendMessage("DiscordSRV whitelist hooks are disabled.");
+                }
+                return true;
+            }
+            case "farmanimals" -> {
+                if (!sender.hasPermission("celeryutils.admin")) {
+                    sender.sendMessage("§cYou do not have permission to use this command.");
+                } else if (getModule("farm-animals") instanceof FarmAnimalsModule farm) {
+                    sender.sendMessage(farm.stats());
+                } else {
+                    sender.sendMessage("§eFarm animal optimization is disabled.");
                 }
                 return true;
             }
@@ -440,6 +457,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             }
             loadChunkLoaderGuard();
             loadNetherRoof();
+            loadFarmAnimals();
             reloadModule("loadout", true, () -> new LoadoutModule(this));
             loadVanillaTweaks();
             reloadModule("essentials", wantUtilityTools, () -> new EssentialsModule(this));
@@ -505,6 +523,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
         sender.sendMessage("§f/cu link §7- §7Link Minecraft with Discord");
         sender.sendMessage("§f/cu ecoperm §7- §7Economy Permissions menu");
         if (sender.hasPermission("celeryutils.admin")) {
+            sender.sendMessage("§f/cu farmanimals §7- §7Show farm animal optimization stats");
             sender.sendMessage("§f/cu update §7- §7Check for plugin updates");
             sender.sendMessage("§f/cu reload §7- §7Reload configs and (re)load modules if changed");
         }
@@ -582,6 +601,7 @@ public class CeleryUtils extends JavaPlugin implements Listener {
             subcommands.add("link");
             subcommands.add("ecoperm");
             if (sender.hasPermission("celeryutils.admin")) {
+                subcommands.add("farmanimals");
                 subcommands.add("reload");
                 subcommands.add("update");
             }

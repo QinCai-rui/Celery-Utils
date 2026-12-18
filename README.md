@@ -29,6 +29,7 @@ The root file contains only switches. On upgrade, CeleryUtils backs up changed f
 | **Areas**            | Disable pushing and fall damage in configured cuboids | PlaceholderAPI (optional) |
 | **Nether Roof**      | Block Nether roof access at Y=128     | —         |
 | **Chunk Loader Guard** | Stop unattended portal loops       | —         |
+| **Farm Animals**     | Pause selected idle goals in dense livestock groups | Paper mob goals |
 
 ### Protect world spawn
 
@@ -126,6 +127,63 @@ Custom portals, plugin tickets and administrator force-loads are unaffected.
 To also stop ender pearls from loading chunks, set `misc.legacy-ender-pearl-behavior` to
 `true` in Paper's `config/paper-world-defaults.yml` and restart. Check for per-world overrides.
 This also restores the older behavior where pearls are not saved with the player on logout.
+
+### Farm animals
+
+Set `modules.farm-animals.enabled: true` in `plugins/CeleryUtils/config.yml` and run `/cu reload`.
+The module is off by default. Adjust [the farm animal settings](src/main/resources/modules/farm-animals/config.yml)
+in `plugins/CeleryUtils/modules/farm-animals/config.yml`.
+
+The default scan counts animals of the same species within a four-block sphere, including the animal itself.
+It takes a position snapshot every 100 ticks and spreads evaluation across the following 100 ticks.
+New animals and density changes can take up to two intervals to take full effect. The snapshot itself is collected in one tick.
+At 13 animals, a stable half stop wandering. At 25, all stop wandering and looking around. At 49,
+they also stop the idle goal that looks at players. These thresholds, the radius, interval, and species are configurable.
+
+The module removes only the listed vanilla idle goals. It does not disable AI or remove breeding,
+food-following, panic, swimming, or sheep grass-eating goals. Named, leashed, mounted, and breeding
+animals are exempt; right-clicking or damaging an animal restores its idle goals for one interval.
+Exemptions for goal changes are rechecked when the animal is evaluated, so a name, leash, or mount
+change without an interaction can take up to one interval to restore goals. The module restores saved
+goals at their original priorities on unload, reload, or disable. It checks server internals before
+enabling and turns itself off if the required priority lookup is unavailable. Other plugins that change
+the same goals while they are paused can conflict with restoration.
+
+`/cu farmanimals` requires `celeryutils.admin` and reports the number of managed animals, paused goals,
+evaluations, and whether the optional collision agent is active. It also reports skipped pushes when the agent is active.
+
+#### Optional collision agent
+
+The optional agent reduces pushing only when **both** animals have reached `collision-from` of their
+own species, default 25. Different species can be paired if both meet their own threshold. Named, leashed,
+mounted, and breeding animals are checked again at the moment of the push. Players and unmarked animals
+retain ordinary pushing. Density marks are temporary and use the same snapshot schedule as idle goals.
+
+This agent supports only Purpur **26.3 build 2662** with the exact `LivingEntity` class hash in the agent
+source. Other builds receive no patch. It is not a Bukkit plugin and is not compatible with Folia.
+The agent intercepts `LivingEntity.doPush` after Purpur has gathered collisions and checked entity cramming.
+It does not change the collision list, the cramming gamerule, or Paper's collision limits. Skipped pushes
+still consume Paper's collision budget and do not avoid collision-list or cramming checks. They can leave
+animals more tightly packed and therefore make cramming deaths more likely. Existing collision
+rules and other server patches can still alter these guarantees. The agent adds a check to every living
+entity push, including when no animals qualify. CPU savings have not been established and depend on the workload.
+
+To build and install it for a test server:
+
+1. Build CeleryUtils with `mvn -B -ntp package` and build the agent with `mvn -B -ntp -f collision-agent/pom.xml package`.
+2. Put the CeleryUtils JAR in the test server's `plugins/` directory. Keep `collision-agent/target/celery-collision-agent-1.0.0-SNAPSHOT.jar` outside `plugins/`.
+3. Add `-javaagent:/absolute/path/celery-collision-agent-1.0.0-SNAPSHOT.jar` before `-jar` in the test server's Java command.
+4. Enable the farm animal module, set `reduce-pushing: true` in its config, and start the test server.
+5. Check the agent log and `/cu farmanimals`. Compare server performance and farm behavior against the same test world without the agent before considering deployment.
+
+To stop reducing pushes without a restart, set `reduce-pushing: false` and run `/cu reload`.
+To remove the agent completely, remove the `-javaagent` option and restart. If the agent cannot patch the
+exact server class or the plugin cannot connect to it, pushing remains unchanged. The agent also requires
+a writable Java temporary directory at startup. Keep backups and test with the other installed plugins.
+
+The isolated server probe in `collision-agent/src/test/server/run-probe.sh` builds a disposable world,
+uses no player clients, and deletes it on exit. Build both JARs first, then set `JAVA_HOME`, `PURPUR_RUNTIME`
+to an unpacked Purpur 2662 runtime, and `PURPUR_JAR` to its bootstrap JAR before running the script with `bash`.
 
 ### DiscordSRV whitelist hooks
 

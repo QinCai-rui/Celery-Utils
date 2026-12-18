@@ -6,6 +6,8 @@ update-checker:
   enabled: true
 # Enable/disable modules here. Module-specific config files live under /modules/<module>/config.yml
 modules:
+  farm-animals:
+    enabled: false
   afk:
     enabled: false
   areas:
