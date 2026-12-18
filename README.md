@@ -26,7 +26,7 @@ The root file contains only switches. On upgrade, CeleryUtils backs up changed f
 | **Essentials**       | /killall, /gm, /tempban, MOTD | — |
 | **Spawn Protection** | Building, mob spawning, and PvP rules at spawn | — |
 | **AFK**              | Manual and automatic AFK protection   | —         |
-| **Areas**            | Disable pushing and fall damage in configured cuboids | PlaceholderAPI (optional) |
+| **Areas**            | Configure builder access, pushing and fall damage in cuboids | PlaceholderAPI (optional) |
 | **Nether Roof**      | Block Nether roof access at Y=128     | —         |
 | **Chunk Loader Guard** | Stop unattended portal loops       | —         |
 | **Farm Animals**     | Pause selected idle goals in dense livestock groups | Paper mob goals |
@@ -43,7 +43,7 @@ The shared `block-hostile-spawns` rule uses `hostile-spawn-reasons`. `block-port
 
 `block-pvp` stops player damage if either player is inside spawn. With `bypass-pvp` enabled, both players can fight if either has `celeryutils.spawn.bypass`. Set `bypass-pvp: false` to apply the restriction to builders too.
 
-Each area's `block-cross-boundary-player-mob-damage` prevents players damaging mobs across its boundary in either direction. `block-internal-player-mob-damage` prevents damage when both are inside. Both default to true, apply independently of PvP and have no permission bypass. Projectile attacks use the launch position; harmful potions and player-caused ignition are also restricted. Lingering potion clouds retain the launch position when available, otherwise use the cloud position. Attacks wholly outside remain allowed.
+Each area's `block-cross-boundary-player-mob-damage` prevents players damaging mobs across its boundary in either direction. `block-internal-player-mob-damage` prevents damage when both are inside. Both default to true. Players with the configured `bypass-permission` (default `celeryutils.spawn.bypass`) can damage mobs inside spawn and across its boundary in either direction, even when `bypass-pvp` is false. Projectile attacks use the launch position; harmful potions and player-caused ignition are also restricted. Lingering potion clouds retain the launch position when available, otherwise use the cloud position. Attacks wholly outside remain allowed.
 
 Enable protection before players build. Minecraft saves block states without placement history. Staff placements are protected. If `prevent-placement` is disabled, successful placements by players without bypass permission are recorded in each chunk and remain removable. Matching `existing-blocks` exceptions also remain removable. To restrict operators too, clear `bypass-permission`.
 
@@ -108,7 +108,7 @@ Disabling the entire module ends protection.
 
 Enable `modules.areas.enabled` and configure cuboids in `modules/areas/config.yml`.
 Bounds are inclusive block coordinates. Use a world name or `primary`, `nether`,
-or `end`. Each area can disable player pushing and fall damage independently.
+or `end`. Each area can allow [builder mode](#builder-areas) and independently disable player pushing and fall damage.
 Overlapping areas combine their rules. Reload with `/cu reload`.
 
 Disabling pushing also disables collision with other entities. If PlaceholderAPI
@@ -276,6 +276,25 @@ Builder items are discarded on exit; dropping, pickup, container access and plac
 Builders can sneak to place signs and other building blocks against storage. Opening storage, inserting food into campfires and placing inventory blocks remain restricted. Builders can mount boats and horses with an empty hand and use leads.
 
 The EssentialsC 4.3.7 random teleport menu is recognized by its opening method and inventory shape. Other plugins can opt in through `safe-menu-holders` in `modules/loadout/config.yml`. List exact Java inventory holder class names for trusted virtual chest menus. Menu buttons can run plugin code, while normal inventory clicks and dragging cannot transfer items. Leave shops, kit claims, auctions and virtual storage off this list. A title alone never grants access.
+
+### Builder areas
+
+By default, builders can use `/build` and `/loadout` anywhere. To limit both commands to approved locations, enable `modules.areas.enabled` and `modules.loadout.enabled` in the main config. Add `allow-build: true` to each approved area in `modules/areas/config.yml`. For example, this area covers a 65 × 65 square centered at X 0, Z 0 in the primary world.
+
+```yaml
+areas:
+  spawn:
+    world: primary
+    min: {x: -32, y: -64, z: -32}
+    max: {x: 32, y: 319, z: 32}
+    allow-build: true
+```
+
+Set `restrict-to-areas: true` in `modules/loadout/config.yml` and run `/cu reload`. Builders still need `celeryutils.loadout`. If Areas is disabled or no valid area allows building, nobody can enter builder mode. Spawn bypass does not override this limit.
+
+Builders can move between adjoining approved areas. The plugin checks active builders every tick. Leaving the approved space ends builder mode and restores the survival inventory. Builders can always use either command to exit. The area setting applies only to the loadout session. It does not grant permission to edit protected spawn blocks or restrict ordinary survival play.
+
+Restricted builders cannot reach outside the approved area to place or break blocks, launch projectiles, place TNT or end crystals, or detonate beds and respawn anchors in unsafe dimensions. Keep builder access limited to trusted players. Indirect effects such as redstone triggering existing TNT can still affect nearby blocks. Area bounds are fixed, so update them if spawn moves.
 
 ## License
 

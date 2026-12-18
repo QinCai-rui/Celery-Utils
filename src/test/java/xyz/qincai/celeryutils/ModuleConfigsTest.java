@@ -19,6 +19,19 @@ class ModuleConfigsTest {
         return config;
     }
 
+    @Test void preservesPreconfiguredBuilderRestrictionOnUpgrade() throws Exception {
+        var loadout = dir.resolve("modules/loadout/config.yml");
+        Files.createDirectories(loadout.getParent());
+        Files.writeString(loadout, "config-version: 1\nrestrict-to-areas: true\n");
+        var configs = new ModuleConfigs(dir);
+        configs.prepare();
+        configs.prepare();
+        var settings = read("modules/loadout/config.yml");
+        assertTrue(settings.getBoolean("restrict-to-areas"));
+        assertTrue(settings.isList("safe-menu-holders"));
+        assertEquals(3, settings.getInt("config-version"));
+    }
+
     @Test void upgradesSpawnDamageOptionsWithoutLosingAreaSettings() throws Exception {
         Files.createDirectories(dir.resolve("modules/spawn-protection"));
         Files.writeString(dir.resolve("modules/spawn-protection/config.yml"),

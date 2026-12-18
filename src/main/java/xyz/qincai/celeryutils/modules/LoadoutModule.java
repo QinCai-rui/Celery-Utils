@@ -2,6 +2,17 @@ package xyz.qincai.celeryutils.modules;
 
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Location;
+import org.bukkit.entity.Entity;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockMultiPlaceEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityPlaceEvent;
+import org.bukkit.event.block.BlockFertilizeEvent;
+import org.bukkit.event.world.StructureGrowEvent;
+import org.bukkit.event.hanging.HangingPlaceEvent;
+import org.bukkit.event.entity.ProjectileLaunchEvent;
+import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
@@ -38,6 +49,8 @@ public final class LoadoutModule implements CeleryModule, Listener {
     private final Set<UUID> failed = new HashSet<>();
     private CommandRegistrar registrar;
     private LoadoutMenus menus;
+    private boolean restrictToAreas;
+    private BukkitTask confinementTask;
 
     public LoadoutModule(CeleryUtils plugin) { this.plugin = plugin; }
     public String getName() { return "loadout"; }
@@ -51,8 +64,10 @@ public final class LoadoutModule implements CeleryModule, Listener {
             // Keep the listener installed: players must not join without checking recovery.
         }
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
-        menus = new LoadoutMenus(this::active, Set.copyOf(
-                ModuleConfigs.read(plugin, getName()).getStringList("safe-menu-holders")));
+        var config = ModuleConfigs.read(plugin, getName());
+        restrictToAreas = config.getBoolean("restrict-to-areas", false);
+        if (restrictToAreas) confinementTask = Bukkit.getScheduler().runTaskTimer(plugin, this::checkConfinement, 1L, 1L);
+        menus = new LoadoutMenus(this::active, Set.copyOf(config.getStringList("safe-menu-holders")));
         plugin.getServer().getPluginManager().registerEvents(menus, plugin);
         if (isEnabled()) {
             registrar = new CommandRegistrar(plugin, plugin.getConfig());
@@ -77,6 +92,7 @@ public final class LoadoutModule implements CeleryModule, Listener {
     }
 
     public void disable() {
+        if (confinementTask != null) { confinementTask.cancel(); confinementTask = null; }
         for (Player p : Bukkit.getOnlinePlayers()) if (active.contains(p.getUniqueId())) restore(p);
         HandlerList.unregisterAll(this);
         if (menus != null) HandlerList.unregisterAll(menus);
@@ -138,6 +154,7 @@ public final class LoadoutModule implements CeleryModule, Listener {
     private void toggle(Player p) {
         if (active.contains(p.getUniqueId())) { restore(p); return; }
         if (!p.hasPermission("celeryutils.loadout")) { p.sendMessage("§cYou do not have permission to enter builder mode."); return; }
+        if (restrictToAreas && !allowed(p.getLocation())) { p.sendMessage("§cBuilder mode is only available in a build area."); return; }
         if (p.isDead() || p.getGameMode() != GameMode.SURVIVAL) { p.sendMessage("§cYou must be alive and in survival mode."); return; }
         // Closing returns crafting contents; a cursor item is deliberately not moved or discarded.
         if (p.getItemOnCursor() != null && p.getItemOnCursor().getType() != Material.AIR) { p.sendMessage("§cPut the item on your cursor away first."); return; }
@@ -189,6 +206,60 @@ public final class LoadoutModule implements CeleryModule, Listener {
         } catch (Exception e) { failure(p, e); }
     }
     private boolean active(Player p) { return active.contains(p.getUniqueId()); }
+    private boolean allowed(Location location) {
+        return plugin.getModule("areas") instanceof AreasModule areas && areas.isEnabled() && areas.allowsBuild(location);
+    }
+    private boolean restricted(Player player, Location target) {
+        return active(player) && restrictToAreas && (!allowed(player.getLocation()) || !allowed(target));
+    }
+    private void checkConfinement() {
+        // restore() removes successful sessions from active.
+        for (UUID id : List.copyOf(active)) {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null && !allowed(player.getLocation())) restore(player);
+        }
+    }
+    private boolean restrictedSession(Player player) { return restrictToAreas && active(player); }
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void launch(ProjectileLaunchEvent e) {
+        if (e.getEntity().getShooter() instanceof Player player && restrictedSession(player)) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void breakBlock(BlockBreakEvent e) {
+        if (restricted(e.getPlayer(), e.getBlock().getLocation())) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void bucketFill(PlayerBucketFillEvent e) {
+        if (restricted(e.getPlayer(), e.getBlock().getLocation()) || restricted(e.getPlayer(), e.getBlockClicked().getLocation())) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void bucketEmpty(PlayerBucketEmptyEvent e) {
+        if (restricted(e.getPlayer(), e.getBlock().getLocation()) || restricted(e.getPlayer(), e.getBlockClicked().getLocation())) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void damageEntity(EntityDamageByEntityEvent e) {
+        var damager = e.getDamager();
+        var owner = damager instanceof org.bukkit.entity.Projectile projectile ? projectile.getShooter() : damager;
+        if (owner instanceof Player player && restricted(player, e.getEntity().getLocation())) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void fertilize(BlockFertilizeEvent e) {
+        if (e.getPlayer() != null && e.getBlocks().stream().anyMatch(state -> restricted(e.getPlayer(), state.getLocation()))) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void grow(StructureGrowEvent e) {
+        if (e.getPlayer() != null && e.getBlocks().stream().anyMatch(state -> restricted(e.getPlayer(), state.getLocation()))) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void placeEntity(EntityPlaceEvent e) {
+        if (e.getPlayer() != null && (restricted(e.getPlayer(), e.getEntity().getLocation())
+                || restrictedSession(e.getPlayer()) && (e.getEntity() instanceof org.bukkit.entity.minecart.ExplosiveMinecart
+                || e.getEntity() instanceof org.bukkit.entity.EnderCrystal))) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void placeHanging(HangingPlaceEvent e) {
+        if (e.getPlayer() != null && restricted(e.getPlayer(), e.getEntity().getLocation())) e.setCancelled(true);
+    }
     @EventHandler(priority = EventPriority.LOWEST) public void join(PlayerJoinEvent e) { recover(e.getPlayer()); }
     @EventHandler(priority = EventPriority.LOWEST) public void quit(PlayerQuitEvent e) { if (active(e.getPlayer()) && !failed.contains(e.getPlayer().getUniqueId())) restore(e.getPlayer()); }
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true) public void mode(PlayerGameModeChangeEvent e) {
@@ -203,10 +274,32 @@ public final class LoadoutModule implements CeleryModule, Listener {
     @EventHandler(ignoreCancelled = true) public void drop(PlayerDropItemEvent e) { if (active(e.getPlayer())) e.setCancelled(true); }
     @EventHandler(ignoreCancelled = true) public void pickup(EntityPickupItemEvent e) { if (e.getEntity() instanceof Player p && active(p)) e.setCancelled(true); }
     @EventHandler(ignoreCancelled = true) public void place(BlockPlaceEvent e) {
+        if (restrictedSession(e.getPlayer()) && e.getBlockPlaced().getType() == Material.TNT) { e.setCancelled(true); return; }
+        if (restricted(e.getPlayer(), e.getBlockPlaced().getLocation())
+                || e instanceof BlockMultiPlaceEvent multi && multi.getReplacedBlockStates().stream().anyMatch(state -> restricted(e.getPlayer(), state.getLocation()))) { e.setCancelled(true); return; }
         if (active(e.getPlayer()) && (e.getBlockPlaced().getState() instanceof InventoryHolder || e.getBlockPlaced().getState() instanceof EnderChest)) e.setCancelled(true);
     }
     @EventHandler(ignoreCancelled = true) public void interact(PlayerInteractEvent e) {
-        if (e.getAction() != Action.RIGHT_CLICK_BLOCK || !active(e.getPlayer()) || e.getClickedBlock() == null) return;
+        if (!active(e.getPlayer())) return;
+        var clicked = e.getClickedBlock();
+        var held = e.getItem();
+        if (restrictedSession(e.getPlayer())) {
+            Material type = held == null ? Material.AIR : held.getType();
+            if (type == Material.TNT_MINECART || type == Material.END_CRYSTAL) { e.setCancelled(true); return; }
+            if (e.getAction() == Action.RIGHT_CLICK_BLOCK && clicked != null) {
+                Material blockType = clicked.getType();
+                var environment = clicked.getWorld().getEnvironment();
+                if (blockType == Material.TNT && (type == Material.FLINT_AND_STEEL || type == Material.FIRE_CHARGE)
+                        || blockType.name().endsWith("_BED") && environment != org.bukkit.World.Environment.NORMAL
+                        || blockType == Material.RESPAWN_ANCHOR && environment != org.bukkit.World.Environment.NETHER) {
+                    e.setCancelled(true); return;
+                }
+            }
+        }
+        if (restrictToAreas && (!allowed(e.getPlayer().getLocation()) || clicked != null &&
+                (!allowed(clicked.getLocation()) || e.getAction() == Action.RIGHT_CLICK_BLOCK
+                        && !allowed(clicked.getRelative(e.getBlockFace()).getLocation())))) { e.setCancelled(true); return; }
+        if (e.getAction() != Action.RIGHT_CLICK_BLOCK || clicked == null) return;
         var state = e.getClickedBlock().getState();
         var item = e.getItem();
         // Vanilla skips block use while sneaking with an item; denying block use
@@ -227,6 +320,7 @@ public final class LoadoutModule implements CeleryModule, Listener {
     }
     private void protectEntityInteraction(PlayerInteractEntityEvent e) {
         if (!active(e.getPlayer())) return;
+        if (restricted(e.getPlayer(), e.getRightClicked().getLocation())) { e.setCancelled(true); return; }
         var item = e.getPlayer().getInventory().getItem(e.getHand());
         var type = item == null ? Material.AIR : item.getType();
         if (type == Material.LEAD && e.getRightClicked() instanceof io.papermc.paper.entity.Leashable) return;

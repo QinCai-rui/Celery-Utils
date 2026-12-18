@@ -96,6 +96,42 @@ class LoadoutModuleTest {
         return module;
     }
 
+    @Test void restrictedBuilderCannotBreakOutsideOrActWhileOutside() throws Exception {
+        var plugin = mock(CeleryUtils.class);
+        var player = mock(Player.class);
+        var module = activeModule(plugin, player);
+        var restriction = LoadoutModule.class.getDeclaredField("restrictToAreas");
+        restriction.setAccessible(true);
+        restriction.setBoolean(module, true);
+        var area = mock(AreasModule.class);
+        when(plugin.getModule("areas")).thenReturn(area);
+        when(area.isEnabled()).thenReturn(true);
+        var world = mock(org.bukkit.World.class);
+        var inside = new org.bukkit.Location(world, 0, 64, 0);
+        var outside = new org.bukkit.Location(world, 1, 64, 0);
+        when(area.allowsBuild(inside)).thenReturn(true);
+        when(player.getLocation()).thenReturn(inside);
+        var event = mock(org.bukkit.event.block.BlockBreakEvent.class);
+        var block = mock(Block.class);
+        when(event.getPlayer()).thenReturn(player);
+        when(event.getBlock()).thenReturn(block);
+        when(block.getLocation()).thenReturn(outside);
+        module.breakBlock(event);
+        verify(event).setCancelled(true);
+        clearInvocations(event);
+        when(block.getLocation()).thenReturn(inside);
+        module.breakBlock(event);
+        verify(event, never()).setCancelled(true);
+        when(player.getLocation()).thenReturn(outside);
+        module.breakBlock(event);
+        verify(event).setCancelled(true);
+        clearInvocations(event);
+        when(player.getLocation()).thenReturn(inside);
+        when(plugin.getModule("areas")).thenReturn(null);
+        module.breakBlock(event);
+        verify(event).setCancelled(true);
+    }
+
     @Test void sneakingPlacesAgainstStorageAndContainerPlacementRemainsBlocked() throws Exception {
         var player = mock(Player.class);
         var module = activeModule(mock(CeleryUtils.class), player);
@@ -290,4 +326,97 @@ class LoadoutModuleTest {
         verify(p, never()).saveData(); verify(p).kickPlayer(anyString());
         try (var c = DriverManager.getConnection(url); var s = c.createStatement(); var rs = s.executeQuery("SELECT COUNT(*) FROM loadout_recovery")) { assertEquals(1, rs.getInt(1)); }
     }
+    @Test void areaEntryAndTickRestoreAndExitAnywhere() throws Exception {
+        String url = "jdbc:sqlite:" + dir.resolve("area.db");
+        try (var c = DriverManager.getConnection(url); var statement = c.createStatement()) {
+            statement.executeUpdate("CREATE TABLE loadout_recovery (minecraft_uuid VARCHAR(36) PRIMARY KEY, session_id VARCHAR(36) NOT NULL, inventory LONGTEXT NOT NULL, held_slot INTEGER NOT NULL, xp_level INTEGER NOT NULL, xp_progress FLOAT NOT NULL, xp_total INTEGER NOT NULL)");
+        }
+        var plugin = mock(CeleryUtils.class); var db = mock(DatabaseManager.class);
+        when(plugin.getDatabaseManager()).thenReturn(db);
+        when(db.getConnection()).thenAnswer(i -> DriverManager.getConnection(url));
+        var area = mock(AreasModule.class); when(plugin.getModule("areas")).thenReturn(area); when(area.isEnabled()).thenReturn(true);
+        var world = mock(org.bukkit.World.class);
+        var inside = new org.bukkit.Location(world, 0, 64, 0); var outside = new org.bukkit.Location(world, 20, 64, 0);
+        when(area.allowsBuild(inside)).thenReturn(true);
+        var player = mock(Player.class); marker(player); var inventory = mock(PlayerInventory.class);
+        UUID id = UUID.randomUUID(); when(player.getUniqueId()).thenReturn(id); when(player.getInventory()).thenReturn(inventory);
+        when(inventory.getContents()).thenReturn(new ItemStack[41]); when(player.hasPermission("celeryutils.loadout")).thenReturn(true);
+        var location = new AtomicReference<>(outside); when(player.getLocation()).thenAnswer(i -> location.get());
+        var mode = new AtomicReference<>(GameMode.SURVIVAL); when(player.getGameMode()).thenAnswer(i -> mode.get());
+        doAnswer(i -> { mode.set(i.getArgument(0)); return null; }).when(player).setGameMode(any());
+        var module = new LoadoutModule(plugin); var restriction = LoadoutModule.class.getDeclaredField("restrictToAreas");
+        restriction.setAccessible(true); restriction.setBoolean(module, true);
+        invoke(module, "toggle", player); assertEquals(GameMode.SURVIVAL, mode.get());
+        location.set(inside); invoke(module, "toggle", player); assertEquals(GameMode.CREATIVE, mode.get());
+        location.set(outside);
+        try (var bukkit = mockStatic(org.bukkit.Bukkit.class)) {
+            bukkit.when(() -> org.bukkit.Bukkit.getPlayer(id)).thenReturn(player);
+            var tick = LoadoutModule.class.getDeclaredMethod("checkConfinement"); tick.setAccessible(true); tick.invoke(module);
+            assertEquals(GameMode.SURVIVAL, mode.get());
+            tick.invoke(module); bukkit.verify(() -> org.bukkit.Bukkit.getPlayer(id), times(1));
+        }
+        location.set(inside); invoke(module, "toggle", player); location.set(outside);
+        when(player.hasPermission("celeryutils.loadout")).thenReturn(false);
+        invoke(module, "toggle", player); assertEquals(GameMode.SURVIVAL, mode.get());
+        verify(inventory, times(2)).setContents(any(ItemStack[].class));
+    }
+
+    @Test void restrictedExplosivesAndProjectilesDoNotAffectOtherPlayers() throws Exception {
+        var plugin = mock(CeleryUtils.class); var player = mock(Player.class); var module = activeModule(plugin, player);
+        var restriction = LoadoutModule.class.getDeclaredField("restrictToAreas"); restriction.setAccessible(true); restriction.setBoolean(module, true);
+        var area = mock(AreasModule.class); when(plugin.getModule("areas")).thenReturn(area); when(area.isEnabled()).thenReturn(true);
+        var world = mock(org.bukkit.World.class); var location = new org.bukkit.Location(world, 0, 64, 0);
+        when(player.getLocation()).thenReturn(location); when(area.allowsBuild(location)).thenReturn(true);
+        var projectile = mock(org.bukkit.entity.Projectile.class); when(projectile.getShooter()).thenReturn(player);
+        var launch = mock(org.bukkit.event.entity.ProjectileLaunchEvent.class); when(launch.getEntity()).thenReturn(projectile);
+        module.launch(launch); verify(launch).setCancelled(true);
+        restriction.setBoolean(module, false); clearInvocations(launch); module.launch(launch); verify(launch, never()).setCancelled(true);
+        restriction.setBoolean(module, true);
+        var block = mock(Block.class); when(block.getLocation()).thenReturn(location); when(block.getWorld()).thenReturn(world);
+        var place = mock(BlockPlaceEvent.class); when(place.getPlayer()).thenReturn(player); when(place.getBlockPlaced()).thenReturn(block);
+        when(block.getType()).thenReturn(Material.TNT); module.place(place); verify(place).setCancelled(true);
+        var event = mock(PlayerInteractEvent.class); var item = mock(ItemStack.class);
+        when(event.getPlayer()).thenReturn(player); when(event.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+        when(event.getClickedBlock()).thenReturn(block); when(event.getItem()).thenReturn(item);
+        for (Material material : new Material[]{Material.TNT_MINECART, Material.END_CRYSTAL}) {
+            clearInvocations(event); when(item.getType()).thenReturn(material); module.interact(event); verify(event).setCancelled(true);
+        }
+        when(item.getType()).thenReturn(Material.AIR);
+        when(block.getType()).thenReturn(Material.RED_BED); when(world.getEnvironment()).thenReturn(org.bukkit.World.Environment.NETHER);
+        clearInvocations(event); module.interact(event); verify(event).setCancelled(true);
+        when(block.getType()).thenReturn(Material.RESPAWN_ANCHOR); when(world.getEnvironment()).thenReturn(org.bukkit.World.Environment.NORMAL);
+        clearInvocations(event); module.interact(event); verify(event).setCancelled(true);
+        when(block.getType()).thenReturn(Material.TNT); when(item.getType()).thenReturn(Material.FLINT_AND_STEEL);
+        clearInvocations(event); module.interact(event); verify(event).setCancelled(true);
+        // Survival players bypass these checks.
+        var other = mock(Player.class); when(other.getUniqueId()).thenReturn(UUID.randomUUID()); when(event.getPlayer()).thenReturn(other);
+        clearInvocations(event); module.interact(event); verify(event, never()).setCancelled(true);
+    }
+
+    @Test void restrictedBuildersCanUseSignsAndSpawnEggsInside() throws Exception {
+        var plugin = mock(CeleryUtils.class); var player = mock(Player.class); var module = activeModule(plugin, player);
+        var restriction = LoadoutModule.class.getDeclaredField("restrictToAreas"); restriction.setAccessible(true); restriction.setBoolean(module, true);
+        var area = mock(AreasModule.class); when(plugin.getModule("areas")).thenReturn(area); when(area.isEnabled()).thenReturn(true);
+        var world = mock(org.bukkit.World.class); var location = new org.bukkit.Location(world, 0, 64, 0);
+        when(player.getLocation()).thenReturn(location); when(area.allowsBuild(location)).thenReturn(true);
+        var block = mock(Block.class); when(block.getLocation()).thenReturn(location); when(block.getWorld()).thenReturn(world);
+        when(block.getRelative(any(org.bukkit.block.BlockFace.class))).thenReturn(block); when(block.getState()).thenReturn(mock(BlockState.class));
+        when(block.getType()).thenReturn(Material.STONE);
+        var event = mock(PlayerInteractEvent.class); var item = mock(ItemStack.class);
+        when(event.getPlayer()).thenReturn(player); when(event.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+        when(event.getClickedBlock()).thenReturn(block); when(event.getBlockFace()).thenReturn(org.bukkit.block.BlockFace.UP); when(event.getItem()).thenReturn(item);
+        for (Material material : new Material[]{Material.OAK_SIGN, Material.COW_SPAWN_EGG, Material.STONE}) {
+            when(item.getType()).thenReturn(material); module.interact(event); verify(event, never()).setCancelled(true);
+        }
+    }
+
+    @Test void disableCancelsConfinementTask() throws Exception {
+        var module = new LoadoutModule(mock(CeleryUtils.class)); var task = mock(org.bukkit.scheduler.BukkitTask.class);
+        var field = LoadoutModule.class.getDeclaredField("confinementTask"); field.setAccessible(true); field.set(module, task);
+        try (var bukkit = mockStatic(org.bukkit.Bukkit.class); var handlers = mockStatic(org.bukkit.event.HandlerList.class)) {
+            bukkit.when(org.bukkit.Bukkit::getOnlinePlayers).thenReturn(List.of());
+            module.disable(); module.disable(); verify(task).cancel();
+        }
+    }
+
 }

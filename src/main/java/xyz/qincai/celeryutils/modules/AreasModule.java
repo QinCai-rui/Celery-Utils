@@ -19,7 +19,7 @@ import java.util.UUID;
 
 public final class AreasModule implements CeleryModule, Listener {
     record Area(String world, int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
-                boolean noPushing, boolean noFallDamage) {
+                boolean noPushing, boolean noFallDamage, boolean allowBuild) {
         boolean contains(Location location) {
             if (location == null || location.getWorld() == null) return false;
             World actual = location.getWorld();
@@ -63,7 +63,7 @@ public final class AreasModule implements CeleryModule, Listener {
             }
             areas.add(new Area(a.getString("world"), a.getInt("min.x"), a.getInt("min.y"), a.getInt("min.z"),
                     a.getInt("max.x"), a.getInt("max.y"), a.getInt("max.z"),
-                    a.getBoolean("disable-player-pushing"), a.getBoolean("disable-fall-damage")));
+                    a.getBoolean("disable-player-pushing"), a.getBoolean("disable-fall-damage"), a.getBoolean("allow-build", false)));
         }
         enabled = true;
         Bukkit.getPluginManager().registerEvents(this, plugin);
@@ -77,6 +77,10 @@ public final class AreasModule implements CeleryModule, Listener {
         Bukkit.getOnlinePlayers().forEach(p -> collisions.release(p, this));
         noPushPlayers.clear();
         areas.clear();
+    }
+
+    public boolean allowsBuild(Location location) {
+        return enabled && areas.stream().anyMatch(a -> a.allowBuild() && a.contains(location));
     }
 
     void update(Player player, Location location) {

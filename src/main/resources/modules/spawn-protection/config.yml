@@ -6,7 +6,7 @@ config-version: 2
 # existing-blocks entries are removable exceptions: "x y z MATERIAL".
 # Target rules apply in both directions and do not use movement lists or bypass permissions.
 # Mob portal travel is blocked at protected entrances and destinations.
-# Player-to-mob damage rules are independent of PvP and have no bypass.
+# Players with bypass-permission can damage mobs inside and across spawn, regardless of bypass-pvp.
 # Cross-boundary covers both directions; internal covers attacks with both positions inside.
 overworld:
   enabled: true

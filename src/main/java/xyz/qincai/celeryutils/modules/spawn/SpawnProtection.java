@@ -244,6 +244,7 @@ public final class SpawnProtection implements Listener {
     }
 
     private boolean protectedMob(Player attacker, Mob mob, Entity direct) {
+        if (authorized(attacker)) return false;
         Location from = attackOrigin(attacker, direct), to = mob.getLocation();
         if (from == null || to == null || from.getWorld() != world || to.getWorld() != world) return false;
         boolean fromInside = inside(from), toInside = inside(to);

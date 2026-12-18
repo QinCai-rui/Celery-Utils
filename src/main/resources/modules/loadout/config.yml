@@ -1,4 +1,9 @@
-config-version: 2
+config-version: 3
+# Limit /build and /loadout to Areas entries with allow-build: true.
+# Enable modules.areas.enabled in the main config first. With no allowed areas, entry is denied.
+# Spawn bypass does not override this restriction. Players can always leave builder mode.
+restrict-to-areas: false
+
 # Exact InventoryHolder class names for trusted, chest-style navigation or information menus.
 # Never add storage, shops or menus whose buttons grant items. EssentialsC RTP is recognized separately.
 safe-menu-holders: []

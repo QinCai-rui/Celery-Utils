@@ -323,7 +323,6 @@ class SpawnProtectionTest {
         var mob = mock(Mob.class);
         var inside = new Location(world, -64, 64, -64);
         var outside = new Location(world, -63, 64, -64);
-        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
         config.set("block-pvp", false);
         for (boolean cross : List.of(false, true)) for (boolean internal : List.of(false, true)) {
             config.set("block-cross-boundary-player-mob-damage", cross);
@@ -339,6 +338,25 @@ class SpawnProtectionTest {
             mobHit(player, mob, player, false);
             when(mob.getLocation()).thenReturn(new Location(mock(World.class), -64, 64, -64));
             mobHit(player, mob, player, false);
+        }
+    }
+
+    @Test void authorizedPlayerBypassesMobDamageInBothDirectionsAndInside() {
+        var mob = mock(Mob.class);
+        var arrow = mock(Projectile.class);
+        var inside = new Location(world, -64, 64, -64);
+        var outside = new Location(world, -63, 64, -64);
+        config.set("bypass-permission", "custom.bypass");
+        config.set("block-pvp", false);
+        config.set("bypass-pvp", false);
+        protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+        when(player.hasPermission("custom.bypass")).thenReturn(true);
+        for (var from : List.of(inside, outside)) for (var to : List.of(inside, outside)) {
+            when(player.getLocation()).thenReturn(from);
+            when(mob.getLocation()).thenReturn(to);
+            when(arrow.getOrigin()).thenReturn(from);
+            mobHit(player, mob, player, false);
+            mobHit(player, mob, arrow, false);
         }
     }
 
