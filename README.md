@@ -279,6 +279,10 @@ Builder items are discarded on exit; dropping, pickup, container access and plac
 
 Builders can sneak to place signs and other building blocks against storage. Opening storage, inserting food into campfires and placing inventory blocks remain restricted. Builders can mount boats and horses with an empty hand and use leads.
 
+CU marks mobs created during `/build` or `/loadout` through spawn eggs, buckets, constructed golems and withers, thrown eggs, hatchable blocks and builder-placed spawners. Marked mobs drop no items or death XP, even after the builder leaves, the mob moves or the server restarts. They cannot pick up loose items or be captured in buckets. Transformations and bred offspring inherit the marker. Breeding a marked mob awards no XP.
+
+Paper omits the player from creature spawn events. CU matches direct uses by tick, world, location and spawn reason. Existing mobs and unrelated plugin summons are outside this check.
+
 The EssentialsC 4.3.7 random teleport menu is recognized by its opening method and inventory shape. Other plugins can opt in through `safe-menu-holders` in `modules/loadout/config.yml`. List exact Java inventory holder class names for trusted virtual chest menus. Menu buttons can run plugin code, while normal inventory clicks and dragging cannot transfer items. Leave shops, kit claims, auctions and virtual storage off this list. A title alone never grants access.
 
 ### Builder areas

@@ -50,6 +50,7 @@ public final class LoadoutModule implements CeleryModule, Listener {
     private final Set<UUID> failed = new HashSet<>();
     private CommandRegistrar registrar;
     private LoadoutMenus menus;
+    private final BuilderMobs builderMobs = new BuilderMobs(this::active);
     private boolean restrictToAreas;
     private BukkitTask confinementTask;
     private boolean running;
@@ -66,6 +67,7 @@ public final class LoadoutModule implements CeleryModule, Listener {
             // Keep the listener installed: players must not join without checking recovery.
         }
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
+        plugin.getServer().getPluginManager().registerEvents(builderMobs, plugin);
         var config = ModuleConfigs.read(plugin, getName());
         restrictToAreas = config.getBoolean("restrict-to-areas", false);
         if (restrictToAreas) confinementTask = Bukkit.getScheduler().runTaskTimer(plugin, this::checkConfinement, 1L, 1L);
@@ -100,6 +102,7 @@ public final class LoadoutModule implements CeleryModule, Listener {
         if (confinementTask != null) { confinementTask.cancel(); confinementTask = null; }
         for (Player p : Bukkit.getOnlinePlayers()) if (active.contains(p.getUniqueId())) restore(p);
         HandlerList.unregisterAll(this);
+        HandlerList.unregisterAll(builderMobs);
         if (menus != null) HandlerList.unregisterAll(menus);
         if (registrar != null) registrar.unregisterAll();
     }
