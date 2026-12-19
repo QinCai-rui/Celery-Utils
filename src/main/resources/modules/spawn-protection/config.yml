@@ -47,6 +47,7 @@ end:
   block-internal-player-mob-damage: true
 
 # Shared rules. A blank permission removes bypass even for operators.
+# The configured permission works only during /build. Append .full for unrestricted access.
 bypass-permission: celeryutils.spawn.bypass
 block-pvp: true
 # If either player has bypass, both can fight back.

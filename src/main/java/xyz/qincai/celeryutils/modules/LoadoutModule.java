@@ -45,12 +45,14 @@ public final class LoadoutModule implements CeleryModule, Listener {
     private static final NamespacedKey SESSION = new NamespacedKey("celeryutils", "loadout_session");
     private final CeleryUtils plugin;
     private final Set<UUID> active = new HashSet<>();
+    private final Set<UUID> bypassSessions = new HashSet<>();
     private final Set<UUID> changing = new HashSet<>();
     private final Set<UUID> failed = new HashSet<>();
     private CommandRegistrar registrar;
     private LoadoutMenus menus;
     private boolean restrictToAreas;
     private BukkitTask confinementTask;
+    private boolean running;
 
     public LoadoutModule(CeleryUtils plugin) { this.plugin = plugin; }
     public String getName() { return "loadout"; }
@@ -88,10 +90,13 @@ public final class LoadoutModule implements CeleryModule, Listener {
             registrar.register("loadout", "Toggle builder mode", cmd, true);
         }
         for (Player p : Bukkit.getOnlinePlayers()) recover(p);
+        running = true;
         return true;
     }
 
     public void disable() {
+        running = false;
+        bypassSessions.clear();
         if (confinementTask != null) { confinementTask.cancel(); confinementTask = null; }
         for (Player p : Bukkit.getOnlinePlayers()) if (active.contains(p.getUniqueId())) restore(p);
         HandlerList.unregisterAll(this);
@@ -147,6 +152,7 @@ public final class LoadoutModule implements CeleryModule, Listener {
     }
 
     private void failure(Player p, Exception e) {
+        bypassSessions.remove(p.getUniqueId());
         plugin.getLogger().log(Level.SEVERE, "Loadout recovery failed for " + p.getName() + "; record retained", e);
         failed.add(p.getUniqueId());
         p.kickPlayer("Loadout recovery failed. Contact an administrator before rejoining.");
@@ -172,10 +178,12 @@ public final class LoadoutModule implements CeleryModule, Listener {
             p.getInventory().setItemInOffHand(null);
             p.setLevel(0); p.setExp(0); p.setTotalExperience(0);
             p.saveData();
+            bypassSessions.add(p.getUniqueId());
             p.sendMessage("§aBuilder mode enabled. Use /build to return to survival.");
         } catch (Exception e) { failure(p, e); }
     }
     private void recover(Player p) {
+        bypassSessions.remove(p.getUniqueId());
         failed.remove(p.getUniqueId());
         active.remove(p.getUniqueId());
         try {
@@ -183,6 +191,7 @@ public final class LoadoutModule implements CeleryModule, Listener {
         } catch (Exception e) { failure(p, e); }
     }
     private void restore(Player p) {
+        bypassSessions.remove(p.getUniqueId());
         try {
             Snapshot snapshot = read(p.getUniqueId(), p.getPersistentDataContainer().get(SESSION, PersistentDataType.STRING));
             if (snapshot == null) throw new IllegalStateException("Missing recovery record");
@@ -206,6 +215,9 @@ public final class LoadoutModule implements CeleryModule, Listener {
         } catch (Exception e) { failure(p, e); }
     }
     private boolean active(Player p) { return active.contains(p.getUniqueId()); }
+    public boolean hasActiveBuilderSession(Player p) {
+        return running && isEnabled() && bypassSessions.contains(p.getUniqueId());
+    }
     private boolean allowed(Location location) {
         return plugin.getModule("areas") instanceof AreasModule areas && areas.isEnabled() && areas.allowsBuild(location);
     }
@@ -261,11 +273,15 @@ public final class LoadoutModule implements CeleryModule, Listener {
         if (e.getPlayer() != null && restricted(e.getPlayer(), e.getEntity().getLocation())) e.setCancelled(true);
     }
     @EventHandler(priority = EventPriority.LOWEST) public void join(PlayerJoinEvent e) { recover(e.getPlayer()); }
-    @EventHandler(priority = EventPriority.LOWEST) public void quit(PlayerQuitEvent e) { if (active(e.getPlayer()) && !failed.contains(e.getPlayer().getUniqueId())) restore(e.getPlayer()); }
+    @EventHandler(priority = EventPriority.LOWEST) public void quit(PlayerQuitEvent e) {
+        bypassSessions.remove(e.getPlayer().getUniqueId());
+        if (active(e.getPlayer()) && !failed.contains(e.getPlayer().getUniqueId())) restore(e.getPlayer());
+    }
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true) public void mode(PlayerGameModeChangeEvent e) {
         if (active(e.getPlayer()) && !changing.contains(e.getPlayer().getUniqueId())) { e.setCancelled(true); e.getPlayer().sendMessage("§cUse /build to leave builder mode."); }
     }
     @EventHandler(priority = EventPriority.HIGHEST) public void death(PlayerDeathEvent e) {
+        bypassSessions.remove(e.getEntity().getUniqueId());
         if (active(e.getEntity())) { e.getDrops().clear(); e.setDroppedExp(0); e.setKeepInventory(true); e.setKeepLevel(true); }
     }
     @EventHandler(priority = EventPriority.LOWEST) public void respawn(PlayerRespawnEvent e) {

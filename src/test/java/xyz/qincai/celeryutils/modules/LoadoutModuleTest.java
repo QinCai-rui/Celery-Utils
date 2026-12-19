@@ -236,6 +236,9 @@ class LoadoutModuleTest {
             s.executeUpdate("CREATE TABLE loadout_recovery (minecraft_uuid VARCHAR(36) PRIMARY KEY, session_id VARCHAR(36) NOT NULL, inventory LONGTEXT NOT NULL, held_slot INTEGER NOT NULL, xp_level INTEGER NOT NULL, xp_progress FLOAT NOT NULL, xp_total INTEGER NOT NULL)");
         }
         var plugin = mock(CeleryUtils.class);
+        var config = new org.bukkit.configuration.file.YamlConfiguration();
+        config.set("modules.loadout.enabled", true);
+        when(plugin.getConfig()).thenReturn(config);
         var db = mock(DatabaseManager.class);
         when(plugin.getDatabaseManager()).thenReturn(db);
         when(db.getConnection()).thenAnswer(i -> DriverManager.getConnection(url));
@@ -251,10 +254,19 @@ class LoadoutModuleTest {
         when(player.getGameMode()).thenAnswer(i -> mode.get());
         doAnswer(i -> { mode.set(i.getArgument(0)); return null; }).when(player).setGameMode(any());
         var module = new LoadoutModule(plugin);
+        var running = LoadoutModule.class.getDeclaredField("running");
+        running.setAccessible(true);
+        running.setBoolean(module, true);
+        assertFalse(module.hasActiveBuilderSession(player));
         invoke(module, "toggle", player);
         verify(inventory, never()).clear();
         invoke(module, "toggle", player);
         assertEquals(GameMode.CREATIVE, mode.get());
+        assertTrue(module.hasActiveBuilderSession(player));
+        config.set("modules.loadout.enabled", false);
+        assertFalse(module.hasActiveBuilderSession(player));
+        config.set("modules.loadout.enabled", true);
+        doAnswer(i -> { assertFalse(module.hasActiveBuilderSession(player)); return null; }).when(player).closeInventory();
         var storage = mock(BlockState.class, withSettings().extraInterfaces(InventoryHolder.class));
         var tile = mock(TileState.class);
         assertInteraction(module, player, Action.LEFT_CLICK_BLOCK, tile, false);
@@ -264,6 +276,7 @@ class LoadoutModuleTest {
         assertInteraction(module, player, Action.RIGHT_CLICK_BLOCK, mock(EnderChest.class), true);
         verify(player).setLevel(0);
         invoke(module, "toggle", player);
+        assertFalse(module.hasActiveBuilderSession(player));
         assertEquals(GameMode.SURVIVAL, mode.get());
         assertInteraction(module, player, Action.RIGHT_CLICK_BLOCK, storage, false);
         verify(player).setLevel(23);

@@ -22,8 +22,11 @@ commands:
 
 permissions:
   celeryutils.spawn.bypass:
-    description: Bypass spawn building rules and configured PvP and spawn egg restrictions
+    description: Bypass configured spawn restrictions during an active /build session
     default: op
+  celeryutils.spawn.bypass.full:
+    description: Bypass configured spawn restrictions in any game mode without /build
+    default: false
   celeryutils.afk:
     default: true
   celeryutils.afklist:

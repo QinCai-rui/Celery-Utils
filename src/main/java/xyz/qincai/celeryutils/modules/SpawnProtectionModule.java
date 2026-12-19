@@ -41,7 +41,9 @@ public final class SpawnProtectionModule implements CeleryModule {
             if (Bukkit.getSpawnRadius() > 0 && world.getEnvironment() == World.Environment.NORMAL) {
                 plugin.getLogger().warning("Vanilla protection can prevent block recovery. Set spawn-protection=0 in server.properties and restart.");
             }
-            areas.add(new SpawnProtection(world, rules, area, plugin.getLogger()));
+            areas.add(new SpawnProtection(world, rules, area, plugin.getLogger(), player ->
+                    plugin.getModule("loadout") instanceof LoadoutModule loadout
+                            && loadout.hasActiveBuilderSession(player)));
         }
         areas.forEach(listener -> Bukkit.getPluginManager().registerEvents(listener, plugin));
         if (areas.stream().anyMatch(SpawnProtection::checksTargets)) {

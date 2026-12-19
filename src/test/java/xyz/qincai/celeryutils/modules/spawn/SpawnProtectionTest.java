@@ -33,6 +33,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -49,6 +50,35 @@ class SpawnProtectionTest {
         config.set("existing-blocks", List.of("-69 34 -48 GRAVEL"));
         config.set("hostile-spawn-reasons", List.of("NATURAL", "SPAWNER"));
         protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
+    }
+
+    @Test void configuredBypassAndFullPermissionControlActualMiningAcrossSessions() {
+        config.set("bypass-permission", "custom.bypass");
+        var session = new AtomicBoolean();
+        protection = new SpawnProtection(world, config, config, Logger.getAnonymousLogger(), p -> session.get());
+        var stone = block(-80, 65, -64, Material.STONE);
+        var chunk = mock(Chunk.class);
+        when(stone.getChunk()).thenReturn(chunk);
+        when(chunk.getPersistentDataContainer()).thenReturn(mock(PersistentDataContainer.class));
+        for (boolean base : List.of(false, true)) for (boolean full : List.of(false, true))
+            for (boolean admin : List.of(false, true)) for (boolean builder : List.of(false, true))
+                for (boolean active : List.of(false, true)) {
+                    when(player.hasPermission("custom.bypass")).thenReturn(base);
+                    when(player.hasPermission("custom.bypass.full")).thenReturn(full);
+                    when(player.hasPermission("celeryutils.admin")).thenReturn(admin);
+                    when(player.hasPermission("celeryutils.loadout")).thenReturn(builder);
+                    session.set(active);
+                    var event = new BlockBreakEvent(stone, player);
+                    protection.mine(event);
+                    assertEquals(!(full || base && active), event.isCancelled());
+                }
+        config.set("bypass-permission", " ");
+        protection = new SpawnProtection(world, config, config, Logger.getAnonymousLogger(), p -> true);
+        when(player.hasPermission(" ")).thenReturn(true);
+        when(player.hasPermission(" .full")).thenReturn(true);
+        var event = new BlockBreakEvent(stone, player);
+        protection.mine(event);
+        assertTrue(event.isCancelled());
     }
 
     @Test void mobPortalsProtectEntrancesAndResolvedArrivals() {
@@ -288,7 +318,7 @@ class SpawnProtectionTest {
         protection.interact(click);
         verify(click).setCancelled(true);
         clearInvocations(click);
-        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        when(player.hasPermission("celeryutils.spawn.bypass.full")).thenReturn(true);
         protection.interact(click);
         verify(click, never()).setCancelled(true);
         config.set("bypass-spawn-eggs", false);
@@ -350,7 +380,7 @@ class SpawnProtectionTest {
         config.set("block-pvp", false);
         config.set("bypass-pvp", false);
         protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
-        when(player.hasPermission("custom.bypass")).thenReturn(true);
+        when(player.hasPermission("custom.bypass.full")).thenReturn(true);
         for (var from : List.of(inside, outside)) for (var to : List.of(inside, outside)) {
             when(player.getLocation()).thenReturn(from);
             when(mob.getLocation()).thenReturn(to);
@@ -449,10 +479,10 @@ class SpawnProtectionTest {
         hit(attacker, arrow, true);
         when(attacker.getLocation()).thenReturn(edge);
         hit(attacker, attacker, true);
-        when(attacker.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        when(attacker.hasPermission("celeryutils.spawn.bypass.full")).thenReturn(true);
         hit(attacker, attacker, false);
-        when(attacker.hasPermission("celeryutils.spawn.bypass")).thenReturn(false);
-        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        when(attacker.hasPermission("celeryutils.spawn.bypass.full")).thenReturn(false);
+        when(player.hasPermission("celeryutils.spawn.bypass.full")).thenReturn(true);
         hit(attacker, arrow, false);
         config.set("bypass-pvp", false);
         protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
@@ -537,9 +567,9 @@ class SpawnProtectionTest {
         when(stone.getLocation()).thenReturn(new Location(world, -80, 65, -64));
         when(stone.getBlockData()).thenReturn(mock(org.bukkit.block.data.BlockData.class));
         checkMiningClick(stone, true);
-        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        when(player.hasPermission("celeryutils.spawn.bypass.full")).thenReturn(true);
         checkMiningClick(stone, false);
-        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(false);
+        when(player.hasPermission("celeryutils.spawn.bypass.full")).thenReturn(false);
         when(data.get(any(), eq(PersistentDataType.STRING))).thenReturn("STONE");
         checkMiningClick(stone, false);
         when(data.get(any(), eq(PersistentDataType.STRING))).thenReturn(null);
@@ -560,7 +590,7 @@ class SpawnProtectionTest {
         var data = mock(PersistentDataContainer.class);
         when(chunk.getPersistentDataContainer()).thenReturn(data);
         assertTrue(protectedFromMining(b));
-        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        when(player.hasPermission("celeryutils.spawn.bypass.full")).thenReturn(true);
         assertFalse(protectedFromMining(b));
     }
 
@@ -591,9 +621,9 @@ class SpawnProtectionTest {
         assertTrue(protectedFromMining(b));
         checkUse(b, false);
         when(b.getY()).thenReturn(-63);
-        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        when(player.hasPermission("celeryutils.spawn.bypass.full")).thenReturn(true);
         protection.remember(place);
-        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(false);
+        when(player.hasPermission("celeryutils.spawn.bypass.full")).thenReturn(false);
         assertTrue(protectedFromMining(b));
         checkUse(b, false);
         assertTrue(entries.isEmpty());
@@ -658,7 +688,7 @@ class SpawnProtectionTest {
         when(place.canBuild()).thenReturn(true);
         when(place.getPlayer()).thenReturn(player);
         when(place.getReplacedBlockStates()).thenReturn(List.of(a, b));
-        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        when(player.hasPermission("celeryutils.spawn.bypass.full")).thenReturn(true);
         protection.remember(place);
         verify(data).remove(new NamespacedKey("celeryutils", "removable/0/65/0"));
         verify(data).remove(new NamespacedKey("celeryutils", "removable/0/66/0"));
@@ -728,10 +758,10 @@ class SpawnProtectionTest {
         verify(click).setCancelled(true);
         verify(target, never()).getRelative(any(BlockFace.class));
         clearInvocations(click);
-        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(true);
+        when(player.hasPermission("celeryutils.spawn.bypass.full")).thenReturn(true);
         protection.interact(click);
         verify(click, never()).setCancelled(true);
-        when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(false);
+        when(player.hasPermission("celeryutils.spawn.bypass.full")).thenReturn(false);
         config.set("prevent-placement", false);
         config.set("block-interactions", false);
         protection = new SpawnProtection(world, config, Logger.getAnonymousLogger());
@@ -808,7 +838,7 @@ class SpawnProtectionTest {
         var changes = List.of(state);
         var pos = new Location(world, -80, 65, -64);
         for (boolean bypass : List.of(false, true)) {
-            when(player.hasPermission("celeryutils.spawn.bypass")).thenReturn(bypass);
+            when(player.hasPermission("celeryutils.spawn.bypass.full")).thenReturn(bypass);
             var tree = new StructureGrowEvent(pos, TreeType.TREE, true, player, changes);
             var meal = new BlockFertilizeEvent(sapling, player, changes);
             var fire = new BlockIgniteEvent(sapling, BlockIgniteEvent.IgniteCause.FLINT_AND_STEEL, player);

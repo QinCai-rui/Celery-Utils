@@ -51,6 +51,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.Set;
 import java.util.logging.Logger;
+import java.util.function.Predicate;
 
 import static org.bukkit.event.EventPriority.HIGHEST;
 import static org.bukkit.event.EventPriority.MONITOR;
@@ -68,6 +69,7 @@ public final class SpawnProtection implements Listener {
     private final boolean fixedCenter;
     private int centerX, centerZ;
     private final String bypass, message;
+    private final Predicate<Player> builderSession;
     private final Set<String> exceptions, breakable, usable;
     private final boolean hostileSpawns, portalSpawns, pvp, pvpBypass, spawnEggs, eggBypass;
     private final Set<String> hostileReasons;
@@ -83,8 +85,13 @@ public final class SpawnProtection implements Listener {
     }
 
     public SpawnProtection(World world, ConfigurationSection config, ConfigurationSection area, Logger log) {
+        this(world, config, area, log, player -> false);
+    }
+
+    public SpawnProtection(World world, ConfigurationSection config, ConfigurationSection area, Logger log, Predicate<Player> builderSession) {
         this.world = world;
         this.log = log;
+        this.builderSession = builderSession;
         radius = area.getInt("radius", 16);
         fixedCenter = area.isSet("center.x") && area.isSet("center.z");
         if (fixedCenter) {
@@ -338,7 +345,9 @@ public final class SpawnProtection implements Listener {
     }
 
     private boolean authorized(Player player) {
-        return player != null && !bypass.isBlank() && player.hasPermission(bypass);
+        return player != null && bypass != null && !bypass.isBlank()
+                && (player.hasPermission(bypass + ".full")
+                || player.hasPermission(bypass) && builderSession.test(player));
     }
 
     private static NamespacedKey key(Block b) {
