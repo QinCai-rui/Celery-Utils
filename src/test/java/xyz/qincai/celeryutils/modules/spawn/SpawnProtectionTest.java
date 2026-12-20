@@ -32,6 +32,7 @@ import org.bukkit.persistence.PersistentDataType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.lang.ref.Reference;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
@@ -351,8 +352,10 @@ class SpawnProtectionTest {
 
     @Test void playerMobDamageRulesAreIndependentAndUseInclusiveWorldBounds() {
         var mob = mock(Mob.class);
+        var otherWorld = mock(World.class);
         var inside = new Location(world, -64, 64, -64);
         var outside = new Location(world, -63, 64, -64);
+        var remote = new Location(otherWorld, -64, 64, -64);
         config.set("block-pvp", false);
         for (boolean cross : List.of(false, true)) for (boolean internal : List.of(false, true)) {
             config.set("block-cross-boundary-player-mob-damage", cross);
@@ -366,9 +369,11 @@ class SpawnProtectionTest {
             mobHit(player, mob, player, internal);
             when(player.getLocation()).thenReturn(outside); when(mob.getLocation()).thenReturn(outside);
             mobHit(player, mob, player, false);
-            when(mob.getLocation()).thenReturn(new Location(mock(World.class), -64, 64, -64));
+            when(mob.getLocation()).thenReturn(remote);
             mobHit(player, mob, player, false);
         }
+        // Bukkit Location only holds a weak reference to its world.
+        Reference.reachabilityFence(otherWorld);
     }
 
     @Test void authorizedPlayerBypassesMobDamageInBothDirectionsAndInside() {
