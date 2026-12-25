@@ -33,11 +33,29 @@ The root file contains only switches. On upgrade, CeleryUtils backs up changed f
 
 ### Protect world spawn
 
-1. Set `modules.spawn-protection.enabled: true` in the root config. Choose `overworld.enabled`, `nether.enabled`, and `end.enabled` in the [spawn protection settings](src/main/resources/modules/spawn-protection/config.yml).
+1. Set `modules.spawn-protection.enabled: true` in the root config. Enable the areas you want in the [spawn protection settings](src/main/resources/modules/spawn-protection/config.yml).
 2. Set `spawn-protection=0` in `server.properties` and restart. Vanilla can reject mining before CeleryUtils sees the break. CeleryUtils never edits that file.
 3. Check spawn as a non-operator. The default radius of 16 covers a 33×33 square at every height. The square follows the world's spawn, not beds or a separate `/spawn` warp.
 
-On upgrade, CeleryUtils backs up the old settings and moves spawn protection out of Essentials. Each area has its own `world`, `radius`, optional `center.x` and `center.z`, and `existing-blocks`. The aliases `nether` and `end` select the first loaded world of that dimension. A radius of 32 centered at X -8, Z -4 covers X -40 through 24 and Z -36 through 28, inclusively. The End arrival platform can regenerate and replace protected blocks in its footprint. Reload the plugin after changing settings.
+On upgrade, CeleryUtils backs up the old settings and moves spawn protection out of Essentials. Each area has its own `world`, `radius`, optional `center.x` and `center.z`, and `existing-blocks`. A radius of 32 centered at X -8, Z -4 covers X -40 through 24 and Z -36 through 28, inclusively. The End arrival platform can regenerate and replace protected blocks in its footprint.
+
+To protect a custom dimension, add `custom-worlds` to `modules/spawn-protection/config.yml` or replace the empty `custom-worlds: {}`. Change the example coordinates to the return portal's X and Z. Omit `center` to follow world spawn.
+
+```yaml
+custom-worlds:
+  deep-blue:
+    enabled: true
+    world: 'kattersstructures:deep_blue'
+    center: {x: 0, z: 0}
+    radius: 16
+  mining:
+    enabled: true
+    world: MiningWorld
+```
+
+Use a unique label without dots for each entry. Set `enabled: true` and `world` for each custom area. All areas accept the same options. `primary` selects the first loaded world. `nether` and `end` select the first world with the corresponding environment. Other values match a Bukkit world name first, then a namespaced dimension key.
+
+Run `/cu reload` after editing or loading a world. CeleryUtils logs and skips unresolved worlds and duplicates. The first valid enabled area wins, in order: `overworld`, `nether`, `end`, then custom entries in file order.
 
 Grant spawn builders both `celeryutils.loadout` and the configured `bypass-permission` (default `celeryutils.spawn.bypass`). Their bypass works only during an active `/build` or `/loadout` session. Returning to survival restores normal spawn protection, including for blocks they placed while building. Creative mode alone does not activate a session.
 

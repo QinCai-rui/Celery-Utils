@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -27,6 +28,15 @@ public final class ModuleConfigs {
 
     public static YamlConfiguration read(Plugin plugin, String name) {
         return load(new java.io.File(plugin.getDataFolder(), "modules/" + name + "/config.yml").toPath());
+    }
+
+    public static List<String> spawnAreaPaths(ConfigurationSection rules) {
+        var paths = new ArrayList<>(List.of("overworld", "nether", "end"));
+        var custom = rules.getConfigurationSection("custom-worlds");
+        if (custom != null) {
+            for (String id : custom.getKeys(false)) paths.add("custom-worlds." + id);
+        }
+        return paths;
     }
 
     void prepare() {
@@ -66,8 +76,8 @@ public final class ModuleConfigs {
         inherit(old, switches, "modules.totemenhancements.enabled", "modules.vanilla-tweaks.totems");
         if (!old.contains("modules.spawn-protection.enabled") && old.getBoolean("modules.essentials.enabled")) {
             var areas = load(folder.resolve("modules/spawn-protection/config.yml"));
-            switches.set("modules.spawn-protection.enabled", areas.getBoolean("overworld.enabled")
-                    || areas.getBoolean("nether.enabled") || areas.getBoolean("end.enabled"));
+            switches.set("modules.spawn-protection.enabled", spawnAreaPaths(areas).stream()
+                    .anyMatch(path -> areas.getBoolean(path + ".enabled")));
         }
         if (!old.getKeys(true).equals(switches.getKeys(true))) save(file, switches, "main");
     }

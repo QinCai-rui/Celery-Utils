@@ -2,7 +2,7 @@
 config-version: 2
 
 # Inclusive squares at every height. Omit center to follow the world's spawn.
-# Use a loaded world name or the dimension aliases below.
+# Use primary, nether, end, a loaded Bukkit world name, or a namespace:dimension key.
 # existing-blocks entries are removable exceptions: "x y z MATERIAL".
 # Target rules apply in both directions and do not use movement lists or bypass permissions.
 # Mob portal travel is blocked at protected entrances and destinations.
@@ -45,6 +45,15 @@ end:
   block-cross-boundary-mob-targets: false
   block-cross-boundary-player-mob-damage: true
   block-internal-player-mob-damage: true
+
+# Add one entry per extra world. Use labels without dots and the same options as above.
+# Replace {} with the indented entries below and set the actual portal coordinates.
+custom-worlds: {}
+#  deep-blue:
+#    enabled: true
+#    world: 'kattersstructures:deep_blue'
+#    center: {x: 0, z: 0}
+#    radius: 16
 
 # Shared rules. A blank permission removes bypass even for operators.
 # The configured permission works only during /build. Append .full for unrestricted access.

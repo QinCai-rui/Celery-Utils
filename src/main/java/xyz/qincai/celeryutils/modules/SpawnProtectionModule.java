@@ -1,6 +1,7 @@
 package xyz.qincai.celeryutils.modules;
 
 import org.bukkit.Bukkit;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.event.HandlerList;
 import org.bukkit.scheduler.BukkitTask;
@@ -27,11 +28,21 @@ public final class SpawnProtectionModule implements CeleryModule {
 
     @Override public boolean initialize() {
         var rules = ModuleConfigs.read(plugin, getName());
-        for (String dimension : List.of("overworld", "nether", "end")) {
+        for (String dimension : ModuleConfigs.spawnAreaPaths(rules)) {
             var area = rules.getConfigurationSection(dimension);
             if (area == null || !area.getBoolean("enabled")) continue;
-            World world = resolve(area.getString("world", dimension.equals("overworld") ? "primary" : dimension));
-            if (world == null || area.getInt("radius", 16) < 0
+            String name = area.getString("world", switch (dimension) {
+                case "overworld" -> "primary";
+                case "nether", "end" -> dimension;
+                default -> "";
+            });
+            World world = resolve(name);
+            if (world == null) {
+                plugin.getLogger().severe("Spawn protection inactive for " + dimension
+                        + ": set world to a loaded world name or dimension key (got '" + name + "').");
+                continue;
+            }
+            if (area.getInt("radius", 16) < 0
                     || area.isSet("center.x") != area.isSet("center.z")
                     || areas.stream().anyMatch(p -> p.protects(world))) {
                 plugin.getLogger().severe("Spawn protection inactive for " + dimension
@@ -55,7 +66,13 @@ public final class SpawnProtectionModule implements CeleryModule {
 
     private static World resolve(String name) {
         if ("primary".equals(name)) return Bukkit.getWorlds().isEmpty() ? null : Bukkit.getWorlds().getFirst();
-        if (!"nether".equals(name) && !"end".equals(name)) return Bukkit.getWorld(name);
+        if (name.isBlank()) return null;
+        if (!"nether".equals(name) && !"end".equals(name)) {
+            World named = Bukkit.getWorld(name);
+            if (named != null || !name.contains(":")) return named;
+            var key = NamespacedKey.fromString(name);
+            return key == null ? null : Bukkit.getWorld(key);
+        }
         var environment = "nether".equals(name) ? World.Environment.NETHER : World.Environment.THE_END;
         return Bukkit.getWorlds().stream().filter(w -> w.getEnvironment() == environment).findFirst().orElse(null);
     }

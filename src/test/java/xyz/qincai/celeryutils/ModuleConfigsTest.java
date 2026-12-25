@@ -32,6 +32,23 @@ class ModuleConfigsTest {
         assertEquals(3, settings.getInt("config-version"));
     }
 
+    @Test void customOnlySpawnConfigSurvivesLegacySwitchMigrationAndReload() throws Exception {
+        Files.writeString(dir.resolve("config.yml"), "modules:\n  essentials: {enabled: true}\n");
+        var file = Files.createDirectories(dir.resolve("modules/spawn-protection")).resolve("config.yml");
+        String yaml = """
+                config-version: 2
+                overworld: {enabled: false}
+                custom-worlds:
+                  portal: {enabled: true, world: 'kattersstructures:deep_blue'}
+                """;
+        Files.writeString(file, yaml);
+        var configs = new ModuleConfigs(dir);
+        configs.prepare();
+        configs.prepare();
+        assertTrue(read("config.yml").getBoolean("modules.spawn-protection.enabled"));
+        assertEquals(yaml, Files.readString(file));
+    }
+
     @Test void upgradesSpawnDamageOptionsWithoutLosingAreaSettings() throws Exception {
         Files.createDirectories(dir.resolve("modules/spawn-protection"));
         Files.writeString(dir.resolve("modules/spawn-protection/config.yml"),
