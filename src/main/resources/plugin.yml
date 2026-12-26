@@ -9,6 +9,7 @@ website: https://github.com/QinCai-rui/Celery-Utils
 api-version: 1.21
 
 softdepend:
+  - DiscordSRV
   - PlaceholderAPI
   - Vault
   - EssentialsC

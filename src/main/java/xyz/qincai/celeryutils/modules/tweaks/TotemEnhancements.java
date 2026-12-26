@@ -365,7 +365,7 @@ final class TotemEnhancements implements Listener {
         String msg = config.getString("void-totem.broadcast-message");
         if (msg != null && !msg.isEmpty()) {
             msg = msg.replace("%player%", player.getName());
-            plugin.getServer().broadcastMessage(ChatColor.translateAlternateColorCodes('&', msg));
+            broadcast(player, msg);
         } else {
             broadcastDeathMessage(player);
         }
@@ -414,7 +414,20 @@ final class TotemEnhancements implements Listener {
 
         if (broadcastMsg != null && !broadcastMsg.isEmpty()) {
             broadcastMsg = broadcastMsg.replace("%player%", player.getName());
-            plugin.getServer().broadcastMessage(ChatColor.translateAlternateColorCodes('&', broadcastMsg));
+            broadcast(player, broadcastMsg);
+        }
+    }
+
+    private void broadcast(Player player, String message) {
+        String colored = ChatColor.translateAlternateColorCodes('&', message);
+        plugin.getServer().broadcastMessage(colored);
+        if (!plugin.getServer().getPluginManager().isPluginEnabled("DiscordSRV")) return;
+
+        // Keep optional Discord classes out of the listener when DiscordSRV is absent.
+        try {
+            TotemDiscord.send(plugin, player, ChatColor.stripColor(colored));
+        } catch (RuntimeException | LinkageError error) {
+            plugin.getLogger().warning("Could not relay totem activation to DiscordSRV: " + error);
         }
     }
 

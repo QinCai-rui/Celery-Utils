@@ -92,6 +92,7 @@ Crop XP applies to player harvests. The module removes old crop markers as chunk
 
 The independent `modules.vanilla-tweaks.totems` switch inherits the old `modules.totemenhancements.enabled` value.
 Totem permissions, messages and behavior still use `modules/totemenhancements/config.yml`.
+When DiscordSRV is installed, public totem activations use its `MinecraftPlayerDeathMessage` template and `deaths` channel, falling back to its main chat channel. Disabling the death template also disables this relay. Private activation messages stay in Minecraft.
 
 ### AFK
 
