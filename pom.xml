@@ -41,12 +41,6 @@
 
     <dependencies>
         <dependency>
-            <groupId>maven.modrinth</groupId>
-            <artifactId>discordsrv</artifactId>
-            <version>1.30.5</version>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
             <groupId>me.clip</groupId>
             <artifactId>placeholderapi</artifactId>
             <version>2.11.6</version>
@@ -94,6 +88,13 @@
             <artifactId>mockito-core</artifactId>
             <version>5.17.0</version>
             <scope>test</scope>
+        </dependency>
+        <!-- Keep Paper's SnakeYAML ahead of the older copy bundled in DiscordSRV. -->
+        <dependency>
+            <groupId>maven.modrinth</groupId>
+            <artifactId>discordsrv</artifactId>
+            <version>1.30.5</version>
+            <scope>provided</scope>
         </dependency>
     </dependencies>
 
