@@ -191,7 +191,7 @@ final class TotemEnhancements implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.LOWEST)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onVoidDamage(EntityDamageEvent event) {
         if (event.getCause() != EntityDamageEvent.DamageCause.VOID) return;
         if (!(event.getEntity() instanceof Player player)) return;
@@ -215,6 +215,7 @@ final class TotemEnhancements implements Listener {
             return;
         }
 
+        if (event.getFinalDamage() < player.getHealth()) return;
         if (!config.getBoolean("void-totem.enabled", true)) return;
         if (player.getLocation().getY() >= config.getInt("void-totem.trigger-y", -64)) return;
 
