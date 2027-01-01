@@ -23,15 +23,14 @@ import java.lang.reflect.Method;
 import java.util.*;
 import java.util.logging.Level;
 
-/** Removes only known cosmetic goals, recording their original priorities for restoration. */
+/** Removes only known idle goals, recording their original priorities for restoration. */
 public final class FarmAnimalsModule implements CeleryModule, Listener {
     private static final Set<String> WANDER = Set.of("random_stroll", "water_avoiding_random_stroll");
     private static final Set<String> QUIET = Set.of("random_look_around");
     private static final Set<String> MINIMAL = Set.of("look_at_player");
     private final Plugin plugin;
     private final double radius;
-    private final int interval, reduced, quiet, minimal, collisionFrom;
-    private final boolean reducePushing;
+    private final int interval, reduced, quiet, minimal;
     private final Set<String> species;
     private final Map<UUID, Managed> managed = new HashMap<>();
     private final Map<UUID, Long> interactionUntil = new HashMap<>();
@@ -43,7 +42,6 @@ public final class FarmAnimalsModule implements CeleryModule, Listener {
     private Map<Cell, List<Snapshot>> cells = Map.of();
     private int cursor;
     private long scanned;
-    private CollisionBridge collision;
 
     public FarmAnimalsModule(Plugin plugin) {
         this.plugin = plugin;
@@ -53,8 +51,6 @@ public final class FarmAnimalsModule implements CeleryModule, Listener {
         reduced = c.getInt("reduced-from", 13);
         quiet = c.getInt("quiet-from", 25);
         minimal = c.getInt("minimal-from", 49);
-        collisionFrom = c.getInt("collision-from", 25);
-        reducePushing = c.getBoolean("reduce-pushing", false);
         species = Set.copyOf(c.getStringList("species"));
         goals = Bukkit.getMobGoals();
     }
@@ -64,7 +60,7 @@ public final class FarmAnimalsModule implements CeleryModule, Listener {
 
     @Override public boolean initialize() {
         if (!Double.isFinite(radius) || radius <= 0 || radius > 32 || interval < 20
-                || reduced < 2 || quiet <= reduced || minimal <= quiet || collisionFrom < 2) {
+                || reduced < 2 || quiet <= reduced || minimal <= quiet) {
             plugin.getLogger().warning("Invalid farm-animals settings; module disabled.");
             return false;
         }
@@ -74,12 +70,6 @@ public final class FarmAnimalsModule implements CeleryModule, Listener {
         catch (ReflectiveOperationException e) {
             plugin.getLogger().log(Level.WARNING, "Farm animal optimization unsupported on this server; module disabled.", e);
             return false;
-        }
-        if (reducePushing) {
-            try { collision = CollisionBridge.connect(); }
-            catch (ReflectiveOperationException | RuntimeException e) {
-                plugin.getLogger().log(Level.WARNING, "Collision agent unavailable; farm animal pushing remains unchanged.", e);
-            }
         }
         Bukkit.getPluginManager().registerEvents(this, plugin);
         enabled = true;
@@ -92,7 +82,6 @@ public final class FarmAnimalsModule implements CeleryModule, Listener {
         if (task != null) task.cancel();
         HandlerList.unregisterAll(this);
         for (Managed state : new ArrayList<>(managed.values())) restore(state.animal());
-        if (collision != null) collision.clear();
         interactionUntil.clear();
         batch = List.of();
         cells = Map.of();
@@ -105,20 +94,15 @@ public final class FarmAnimalsModule implements CeleryModule, Listener {
         while (cursor < end) {
             Snapshot point = batch.get(cursor++);
             Animals animal = point.animal();
-            if (!animal.isValid()) { managed.remove(animal.getUniqueId()); unmark(animal); continue; }
+            if (!animal.isValid()) { managed.remove(animal.getUniqueId()); continue; }
             if (exempt(animal) || interactionUntil.getOrDefault(animal.getUniqueId(), 0L) > tick) {
                 restore(animal);
-                unmark(animal);
                 continue;
             }
-            int count = countNearby(point, cells, radius, collision == null ? minimal : Math.max(minimal, collisionFrom));
+            int count = countNearby(point, cells, radius, minimal);
             int tier = tier(count, reduced, quiet, minimal);
             apply(animal, tier);
             if (!enabled) return;
-            if (collision != null) {
-                try { collision.mark(animal, count >= collisionFrom); }
-                catch (ReflectiveOperationException | RuntimeException e) { stopCollision(e); }
-            }
             scanned++;
         }
     }
@@ -146,6 +130,21 @@ public final class FarmAnimalsModule implements CeleryModule, Listener {
         return count >= minimal ? 3 : count >= quiet ? 2 : count >= reduced ? 1 : 0;
     }
 
+    /**
+     * Chooses a stable subset of animals to stop wandering. Some animals always keep
+     * wandering so a crowded pen can still spread out instead of freezing in place.
+     */
+    static boolean stopWandering(int tier, int hash) {
+        if (tier <= 0) return false;
+        int bucket = Math.floorMod(hash, 8);
+        int cutoff = switch (tier) {
+            case 1 -> 4; // half
+            case 2 -> 6; // three quarters
+            default -> 7; // seven eighths
+        };
+        return bucket < cutoff;
+    }
+
     static int countNearby(Snapshot p, Map<Cell, List<Snapshot>> cells, double radius, int limit) {
         Cell c = cell(p, radius);
         int count = 0;
@@ -169,8 +168,7 @@ public final class FarmAnimalsModule implements CeleryModule, Listener {
     }
 
     private void apply(Animals animal, int tier) {
-        // Stable half of a medium-density herd keeps wandering; no rapid on/off cycling.
-        boolean suppressWander = tier >= 2 || tier == 1 && (animal.getUniqueId().hashCode() & 1) == 0;
+        boolean suppressWander = stopWandering(tier, animal.getUniqueId().hashCode());
         Set<String> wanted = new HashSet<>();
         if (suppressWander) wanted.addAll(WANDER);
         if (tier >= 2) wanted.addAll(QUIET);
@@ -208,7 +206,6 @@ public final class FarmAnimalsModule implements CeleryModule, Listener {
     private void protect(Entity entity) {
         if (entity instanceof Animals animal && species.contains(animal.getType().name())) {
             restore(animal);
-            unmark(animal);
             interactionUntil.put(animal.getUniqueId(), tick + interval);
         }
     }
@@ -219,7 +216,6 @@ public final class FarmAnimalsModule implements CeleryModule, Listener {
     @EventHandler public void onUnload(EntitiesUnloadEvent event) {
         for (Entity entity : event.getEntities()) if (entity instanceof Animals animal) {
             restore(animal);
-            unmark(animal);
             interactionUntil.remove(animal.getUniqueId());
         }
     }
@@ -227,48 +223,7 @@ public final class FarmAnimalsModule implements CeleryModule, Listener {
     public String stats() {
         long removed = managed.values().stream().mapToLong(s -> s.saved().size()).sum();
         return "§bFarm animals: §f" + managed.size() + " managed, " + removed + " goals paused; "
-                + scanned + " evaluations since enable; " + batch.size() + " in current snapshot; pushing "
-                + (collision != null ? collision.status() : "unchanged.");
-    }
-
-    private void unmark(Animals animal) {
-        if (collision == null) return;
-        try { collision.mark(animal, false); }
-        catch (ReflectiveOperationException | RuntimeException e) { stopCollision(e); }
-    }
-
-    private void stopCollision(Exception e) {
-        plugin.getLogger().log(Level.SEVERE, "Collision agent failed; restoring normal pushing.", e);
-        if (collision != null) collision.clear();
-        collision = null;
-    }
-
-    private record CollisionBridge(Method getHandle, Method mark, Method clearMethod, Method isActive, Method skipped) {
-        static CollisionBridge connect() throws ReflectiveOperationException {
-            Class<?> bridge = Class.forName("xyz.qincai.celerycollision.CollisionBridge", true, ClassLoader.getSystemClassLoader());
-            if (!Boolean.TRUE.equals(bridge.getMethod("isActive").invoke(null))) {
-                throw new IllegalStateException("Agent did not patch the supported server class");
-            }
-            Method getHandle = Class.forName("org.bukkit.craftbukkit.entity.CraftMob").getMethod("getHandle");
-            Method mark = bridge.getMethod("mark", Object.class, boolean.class);
-            Method clear = bridge.getMethod("clear");
-            clear.invoke(null);
-            return new CollisionBridge(getHandle, mark, clear, bridge.getMethod("isActive"), bridge.getMethod("skipped"));
-        }
-        void mark(Animals animal, boolean value) throws ReflectiveOperationException {
-            mark.invoke(null, getHandle.invoke(animal), value);
-        }
-        void clear() {
-            try { clearMethod.invoke(null); }
-            catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
-        }
-        String status() {
-            try {
-                return Boolean.TRUE.equals(isActive.invoke(null))
-                        ? "reduced for eligible dense pairs; " + skipped.invoke(null) + " pushes skipped."
-                        : "unchanged (collision agent inactive).";
-            } catch (ReflectiveOperationException e) { return "unknown (collision agent error)."; }
-        }
+                + scanned + " evaluations since enable; " + batch.size() + " in current snapshot; pushing unchanged.";
     }
 
     record Snapshot(Animals animal, UUID world, EntityType type, double x, double y, double z) {}

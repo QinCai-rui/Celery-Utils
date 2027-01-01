@@ -15,6 +15,16 @@ class FarmAnimalsModuleTest {
         assertEquals(3, FarmAnimalsModule.tier(49, 13, 25, 49));
     }
 
+    @Test void wanderReductionLeavesSomeAnimalsMovingAtEveryTier() {
+        for (int bucket = 0; bucket < 8; bucket++) {
+            assertFalse(FarmAnimalsModule.stopWandering(0, bucket));
+            assertEquals(bucket < 4, FarmAnimalsModule.stopWandering(1, bucket));
+            assertEquals(bucket < 6, FarmAnimalsModule.stopWandering(2, bucket));
+            assertEquals(bucket < 7, FarmAnimalsModule.stopWandering(3, bucket));
+        }
+        assertFalse(FarmAnimalsModule.stopWandering(3, 7));
+    }
+
     @Test void indexCountsOnlySameSpeciesAndWorldWithinSphericalRadius() {
         UUID world = UUID.randomUUID(), otherWorld = UUID.randomUUID();
         var center = new FarmAnimalsModule.Snapshot(null, world, EntityType.COW, -0.1, 20, 0);

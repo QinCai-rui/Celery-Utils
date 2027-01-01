@@ -5,9 +5,7 @@ interval-ticks: 100
 reduced-from: 13
 quiet-from: 25
 minimal-from: 49
-# Requires the separately installed, version-specific collision agent. False leaves
-# all pushing unchanged. Each animal must reach this same-species density.
-reduce-pushing: false
-collision-from: 25
+# Wandering is reduced, never fully disabled: at 13+ half stop wandering,
+# at 25+ three quarters, and at 49+ seven eighths. Pushing is left unchanged.
 # Explicitly limited to ordinary livestock; other animals retain their normal goals.
 species: [CHICKEN, COW, MOOSHROOM, PIG, SHEEP, GOAT, RABBIT]
